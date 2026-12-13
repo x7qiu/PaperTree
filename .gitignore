@@ -1,0 +1,22 @@
+.build/
+.swiftpm/
+.DS_Store
+dist/
+*.xcuserstate
+
+# Local packages and personal library data
+*.app/
+*.dmg
+*.zip
+*.sqlite*
+*.pdf
+*.bib
+Library.json
+PaperTree Library/
+Papers/
+History/
+.env
+.env.*
+*.p12
+*.mobileprovision
+*.key

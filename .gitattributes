@@ -1,0 +1,2 @@
+Resources/Web/*.min.* linguist-vendored
+Resources/Web/fonts/* linguist-vendored
