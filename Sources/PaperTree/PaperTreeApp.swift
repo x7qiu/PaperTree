@@ -145,7 +145,7 @@ struct LibraryView: View {
           isPresented: Binding(
             get: { showDetails && !s.selection.isEmpty }, set: { showDetails = $0 })
         ) {
-          Inspector().inspectorColumnWidth(min: 250, ideal: 292, max: 420)
+          Inspector().inspectorColumnWidth(min: 285, ideal: 360, max: 520)
         }
     }
     .navigationTitle("PaperTree")
@@ -182,6 +182,9 @@ struct LibraryView: View {
       }
     }
     .background(Button("") { searching = true }.keyboardShortcut("f").hidden())
+    .onChange(of: s.selection) { _, ids in
+      if ids.count == 1 { showDetails = true }
+    }
     .onChange(of: s.source) { previous, _ in
       // A global rename or removal follows the tag while keeping other filters.
       if case .tag(let name) = previous, !s.tags.contains(name) {
@@ -233,7 +236,6 @@ struct Sidebar: View {
         item(.favorites, "star")
         item(.added, "calendar.badge.plus")
         item(.recent, "clock")
-        item(.unread, "circle")
         item(.trash, "trash")
       }
       Section {

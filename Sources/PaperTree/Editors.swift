@@ -28,10 +28,6 @@ struct FilterFields: View {
       Text("–")
       TextField("To", text: $f.to).labelsHidden().frame(width: 74)
     }
-    Picker("Reading status", selection: $f.state) {
-      Text("Any").tag(nil as Reading?)
-      ForEach(Reading.allCases) { r in Text(r.rawValue).tag(Optional(r)) }
-    }
   }
 }
 struct FilterPopover: View {
@@ -93,7 +89,7 @@ struct FolderEditor: View {
         if addSelected { s.update(s.selection) { $0.collections.insert(f.id) } }
         s.source = .folder(f.id)
       }
-    }.frame(width: 440, height: f.rule == nil ? 270 : 399)
+    }.frame(width: 440, height: f.rule == nil ? 270 : 360)
   }
 }
 struct TagEditor: View {

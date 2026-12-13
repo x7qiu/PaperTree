@@ -110,7 +110,7 @@ package enum Metadata {
       url = URL(string: "https://export.arxiv.org/api/query?id_list=" + arxiv)!
     }
     var request = URLRequest(url: url, timeoutInterval: 12)
-    request.setValue("PaperTree/1.0 (macOS research library)", forHTTPHeaderField: "User-Agent")
+    request.setValue("PaperTree/1.1 (macOS research library)", forHTTPHeaderField: "User-Agent")
     let (data, response) = try await URLSession.shared.data(for: request)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else {
       throw Issue("Metadata unavailable. Check your identifier or try later.")

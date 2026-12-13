@@ -39,13 +39,12 @@ private func withLibrary(_ test: (Library) throws -> Void) throws {
   f.venue = "icml, neurips"
   f.from = "2024"
   f.to = "2025"
-  f.state = .unread
   #expect(f.includes(p, matching: nil))
   #expect(!f.includes(p, matching: []))
   p.year = "2023"
   #expect(!f.includes(p, matching: nil))
   p.year = "2025"
-  p.state = .finished
+  p.venue = "Unrelated"
   #expect(!f.includes(p, matching: nil))
 }
 

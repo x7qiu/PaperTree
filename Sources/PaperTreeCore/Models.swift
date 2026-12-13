@@ -24,21 +24,6 @@ package struct Issue: LocalizedError {
   package init(_ message: String) { self.message = message }
   package var errorDescription: String? { message }
 }
-package enum Reading: String, Codable, CaseIterable, Identifiable {
-  case unread = "Unread"
-  case reading = "Reading"
-  case finished = "Finished"
-  case skipped = "Skipped"
-  package var id: String { rawValue }
-  package var icon: String {
-    switch self {
-    case .unread: "circle"
-    case .reading: "circle.lefthalf.filled"
-    case .finished: "checkmark.circle.fill"
-    case .skipped: "forward.end"
-    }
-  }
-}
 package struct Paper: Codable, Identifiable, Equatable {
   package var id = UUID()
   package var title = "", authors = "", year = "", venue = "", abstract = "", doi = "", arxiv = "",
@@ -46,7 +31,6 @@ package struct Paper: Codable, Identifiable, Equatable {
   package var publicationType: String?
   package var tags: [String] = []
   package var collections: Set<UUID> = [], related: Set<UUID> = []
-  package var state: Reading = .unread
   package var favorite = false, trashed = false
   package var added = Date()
   package var opened: Date?
@@ -57,7 +41,6 @@ package struct Paper: Codable, Identifiable, Equatable {
     first.contains(",")
       ? String(first.prefix(while: { $0 != "," })) : first.components(separatedBy: " ").last ?? ""
   }
-  package var status: String { state.rawValue }
   package var tagText: String { tags.joined(separator: ", ") }
   package var suggestedKey: String {
     let word = title.split(separator: " ").first(where: { $0.count > 3 }) ?? title.prefix(10)
@@ -92,12 +75,10 @@ package struct Paper: Codable, Identifiable, Equatable {
 }
 package struct Filter: Codable, Equatable {
   package var query = "", tags = "", venue = "", from = "", to = ""
-  package var state: Reading?
   package init() {}
   package var active: Bool { self != Filter() }
   package func includes(_ p: Paper, matching: Set<UUID>?) -> Bool {
     if let matching, !matching.contains(p.id) { return false }
-    if let state, p.state != state { return false }
     if let lower = Int(from), (Int(p.year) ?? -1) < lower { return false }
     if let upper = Int(to), (Int(p.year) ?? Int.max) > upper { return false }
     if !venue.tagList.isEmpty
@@ -138,7 +119,9 @@ package struct Catalog: Codable, Equatable {
 package struct Highlight: Codable, Equatable {
   package let page: Int
   package let text: String
-  package init(page: Int, text: String) {
+  package let isHighlight: Bool
+  package init(page: Int, text: String, isHighlight: Bool = true) {
+    self.isHighlight = isHighlight
     self.page = page
     self.text = text
   }

@@ -37,13 +37,14 @@ struct NoteView: View {
               insert(markdown)
             }
           }
+          let annotations = (s.marks[key.id] ?? []).filter { !$0.text.isEmpty }
           Button("Insert PDF Annotations") {
             insert(
-              (s.marks[key.id] ?? []).map {
+              annotations.map {
                 "> " + $0.text.replacingOccurrences(of: "\n", with: "\n> ")
                   + "\n\n*Page \($0.page)*"
               }.joined(separator: "\n\n"))
-          }.disabled((s.marks[key.id] ?? []).isEmpty)
+          }.disabled(annotations.isEmpty)
           Menu("Link Paper") {
             ForEach(
               s.papers.values.filter { !$0.trashed && $0.id != key.id }.sorted {

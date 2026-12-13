@@ -52,10 +52,21 @@ package final class SearchIndex {
     { if let id = UUID(uuidString: $0[0]) { ids.insert(id) } }
     return ids
   }
+  // Old PDF caches did not distinguish highlights from notes and underlines.
+  // The prefix invalidates only the derived PDF cache on first use.
+  private func pdfStamp(_ stamp: String) -> String { "v2:" + stamp }
+
   package func cached(_ id: UUID) throws -> (String, [Highlight])? {
     var found: (String, [Highlight])?
     try run("SELECT stamp,marks FROM documents WHERE id = ?", [id.uuidString]) {
-      found = ($0[0], (try? JSONDecoder().decode([Highlight].self, from: Data($0[1].utf8))) ?? [])
+      let version = pdfStamp("")
+      guard $0[0].hasPrefix(version),
+        let marks = try? JSONDecoder().decode([Highlight].self, from: Data($0[1].utf8))
+      else {
+        found = ("", [])
+        return
+      }
+      found = (String($0[0].dropFirst(version.count)), marks)
     }
     return found
   }
@@ -72,6 +83,29 @@ package final class SearchIndex {
     let json = String(decoding: try JSONEncoder().encode(marks), as: UTF8.self)
     try run(
       "UPDATE documents SET body=?,stamp=?,marks=? WHERE id=?",
-      [body + "\n" + marks.map(\.text).joined(separator: "\n"), stamp, json, id.uuidString])
+      [
+        body + "\n" + marks.map(\.text).joined(separator: "\n"), pdfStamp(stamp), json,
+        id.uuidString,
+      ])
+  }
+}
+
+extension SearchIndex {
+  /// Read only the paper's opening pages and first lines of notes. An old
+  /// cached body must not be shown for a newly attached or modified PDF.
+  package func preview(_ id: UUID, stamp: String) throws -> (body: String, notes: String) {
+    var preview = ("", "")
+    // indexPDF appends annotations for full-text searches. Exclude them from
+    // the preview so a user's highlight cannot be mistaken for an abstract.
+    let sql = """
+      SELECT CASE WHEN stamp = ? AND stamp != '' THEN
+        substr(body, 1, min(24000, length(body) - coalesce((
+          SELECT sum(1 + length(json_extract(value, '$.text'))) FROM json_each(marks)
+        ), 0)))
+      ELSE '' END, substr(notes, 1, 500)
+      FROM documents WHERE id = ?
+      """
+    try run(sql, [pdfStamp(stamp), id.uuidString]) { preview = ($0[0], $0[1]) }
+    return preview
   }
 }

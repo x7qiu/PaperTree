@@ -21,13 +21,12 @@ struct PaperList: View {
             )
             .foregroundStyle(
               s.selection.contains(p.id) ? Color.primary : (p.favorite ? Color.orange : Color.pine))
-            Text(p.title).fontWeight(p.state == .unread ? .medium : .regular).lineLimit(2).help(
-              p.title)
+            Text(p.title).lineLimit(2).help(p.title)
           }.padding(.vertical, 6)
-        }.width(min: 150, ideal: 260)
-        TableColumn("First Author", value: \.first).width(min: 75, ideal: 118)
-        TableColumn("Year", value: \.year).width(min: 42, ideal: 52, max: 80)
-        TableColumn("Venue", value: \.venue).width(min: 55, ideal: 95)
+        }.width(min: 148, ideal: 205)
+        TableColumn("First Author", value: \.first).width(min: 75, ideal: 94)
+        TableColumn("Year", value: \.year).width(min: 40, ideal: 44, max: 68)
+        TableColumn("Venue", value: \.venue).width(min: 55, ideal: 72)
         TableColumn("Tags", value: \.tagText) { p in
           HStack(spacing: 4) {
             ForEach(p.tags.prefix(2), id: \.self) {
@@ -35,12 +34,10 @@ struct PaperList: View {
             }
             if p.tags.count > 2 { Text("+\(p.tags.count-2)").font(.caption) }
           }.help(p.tagText)
-        }.width(min: 65, ideal: 130)
-        TableColumn("Status", value: \.status) { p in
-          Label(p.status, systemImage: p.state.icon).font(.caption).foregroundStyle(
-            s.selection.contains(p.id)
-              ? Color.primary : (p.state == .finished ? Color.pine : .secondary))
-        }.width(min: 58, ideal: 94)
+        }.width(min: 65, ideal: 88)
+        TableColumn("Marks") { p in
+          PaperIndicators(id: p.id)
+        }.width(min: 46, ideal: 48, max: 60)
       }
       .contextMenu(forSelectionType: UUID.self) { ids in
         if !ids.isEmpty { PaperMenu(ids: ids) }
@@ -57,6 +54,40 @@ struct PaperList: View {
     }
   }
 }
+private struct PaperIndicators: View {
+  @EnvironmentObject private var store: Store
+  let id: UUID
+
+  private func description(hasNotes: Bool, highlights: Int) -> String {
+    var parts = [String]()
+    if hasNotes { parts.append("Has notes") }
+    if highlights > 0 {
+      parts.append(highlights == 1 ? "1 PDF highlight" : "\(highlights) PDF highlights")
+    }
+    return parts.joined(separator: ", ")
+  }
+
+  var body: some View {
+    let selected = store.selection.contains(id)
+    let hasNotes = store.papersWithNotes.contains(id)
+    let highlights = store.marks[id]?.lazy.filter(\.isHighlight).count ?? 0
+    let hint = description(hasNotes: hasNotes, highlights: highlights)
+    HStack(spacing: 8) {
+      Image(systemName: "note.text")
+        .foregroundStyle(selected ? Color.primary : Color.pine)
+        .opacity(hasNotes ? 1 : 0)
+      Image(systemName: "highlighter")
+        .foregroundStyle(selected ? Color.primary : Color.orange)
+        .opacity(highlights > 0 ? 1 : 0)
+    }
+    .font(.system(size: 13, weight: .medium))
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(hint)
+    .accessibilityHidden(!hasNotes && highlights == 0)
+    .help(hint)
+  }
+}
+
 struct EmptyLibrary: View {
   @EnvironmentObject var s: Store
   var body: some View {
@@ -138,9 +169,6 @@ struct PaperMenu: View {
     Button(favorite ? "Remove from Favorites" : "Add to Favorites") {
       s.update(ids) { $0.favorite = !favorite }
     }
-    Menu("Reading Status") {
-      ForEach(Reading.allCases) { r in Button(r.rawValue) { s.update(ids) { $0.state = r } } }
-    }
     Button("Manage Tags…") {
       s.selection = ids
       s.panel = .tags
@@ -184,115 +212,6 @@ struct PaperMenu: View {
     Button(s.source == .trash ? "Restore" : "Move to Trash") {
       s.update(ids) { $0.trashed = s.source != .trash }
       s.selection = []
-    }
-  }
-}
-
-struct Inspector: View {
-  @EnvironmentObject var s: Store
-  @Environment(\.openWindow) var openWindow
-  var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 16) {
-        if s.selected.count == 1, let p = s.selected.first, let lib = s.library {
-          HStack {
-            Text("PAPER DETAILS").font(.caption.weight(.semibold)).tracking(1).foregroundStyle(
-              .secondary)
-            Spacer()
-            Button {
-              s.update([p.id]) { $0.favorite.toggle() }
-            } label: {
-              Image(systemName: p.favorite ? "star.fill" : "star").foregroundStyle(
-                p.favorite ? Color.orange : .secondary)
-            }.buttonStyle(.plain)
-            Button("Edit") { s.panel = .edit(p) }.controlSize(.small)
-          }
-          VStack(alignment: .leading, spacing: 7) {
-            Text(p.title).font(.title3.bold()).textSelection(.enabled)
-            if !p.authors.isEmpty {
-              Text(p.authors).foregroundStyle(.secondary).textSelection(.enabled)
-            }
-            Text([p.venue, p.year].filter { !$0.isEmpty }.joined(separator: " · ")).font(
-              .callout.weight(.medium)
-            ).textSelection(.enabled)
-          }
-          HStack {
-            Button {
-              if p.file.isEmpty { s.browse(attach: p.id) } else { s.openPDF(p) }
-            } label: {
-              Label(p.file.isEmpty ? "Attach PDF" : "Open PDF", systemImage: "doc.richtext")
-            }.buttonStyle(.borderedProminent)
-            Button {
-              openWindow(value: NoteKey(id: p.id, root: lib.root))
-            } label: {
-              Label("Notes", systemImage: "square.and.pencil")
-            }
-          }.controlSize(.large)
-          Picker(
-            "Status",
-            selection: Binding(
-              get: { p.state }, set: { state in s.update([p.id]) { $0.state = state } })
-          ) {
-            ForEach(Reading.allCases) { r in Text(r.rawValue).tag(r) }
-          }
-          Divider()
-          HStack {
-            Text("Tags").font(.headline)
-            Spacer()
-            Button("Manage") { s.panel = .tags }.buttonStyle(.link)
-          }
-          if !p.tags.isEmpty {
-            LazyVGrid(
-              columns: [GridItem(.adaptive(minimum: 85), alignment: .leading)], alignment: .leading
-            ) {
-              ForEach(p.tags, id: \.self) { t in
-                Button {
-                  s.source = .tag(t)
-                } label: {
-                  TagPill(text: t)
-                }.buttonStyle(.plain).contextMenu { TagMenu(tag: t) }
-              }
-            }
-          }
-          Divider()
-          HStack {
-            Text(p.key).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-            Spacer()
-            Button("Copy BibTeX") { s.copy(BibTeX.export(p)) }.controlSize(.small)
-          }
-          if !p.doi.isEmpty { Text(p.doi).font(.caption).textSelection(.enabled) }
-          if !p.abstract.isEmpty {
-            Text("Abstract").font(.headline)
-            Text(p.abstract).lineSpacing(3).textSelection(.enabled)
-          }
-          let related = p.related.compactMap { s.papers[$0] }.filter { !$0.trashed }
-          if !related.isEmpty {
-            Text("Related Papers").font(.headline)
-            ForEach(related) { r in
-              Button(r.title) {
-                s.source = .all
-                s.filter = Filter()
-                s.selection = [r.id]
-              }.buttonStyle(.link)
-            }
-          }
-          if let marks = s.marks[p.id], !marks.isEmpty {
-            Divider()
-            Text("Annotations · \(marks.count)").font(.headline)
-            ForEach(marks.indices, id: \.self) { i in
-              VStack(alignment: .leading, spacing: 5) {
-                Text("PAGE \(marks[i].page)").font(.caption.bold()).foregroundStyle(.secondary)
-                Text(marks[i].text).textSelection(.enabled)
-              }.padding(10).frame(maxWidth: .infinity, alignment: .leading).background(
-                .yellow.opacity(0.11), in: RoundedRectangle(cornerRadius: 8))
-            }
-          }
-        } else if !s.selection.isEmpty {
-          Text("\(s.selection.count) papers selected").font(.title3.bold())
-          Button("Manage Tags…") { s.panel = .tags }
-          Menu("More Actions") { PaperMenu(ids: s.selection) }
-        }
-      }.padding(19).frame(maxWidth: .infinity, alignment: .leading)
     }
   }
 }

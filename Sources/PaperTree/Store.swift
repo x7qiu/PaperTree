@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Source: Hashable {
-  case all, favorites, recent, added, unread, trash
+  case all, favorites, recent, added, trash
   case folder(UUID)
   case tag(String)
   var fixedTitle: String {
@@ -12,7 +12,6 @@ enum Source: Hashable {
     case .favorites: "Favorites"
     case .added: "Recently Added"
     case .recent: "Recently Opened"
-    case .unread: "Unread"
     case .trash: "Trash"
     case .tag(let t): t
     case .folder: "Collection"
@@ -37,7 +36,8 @@ enum Panel: Identifiable {
   @Published var message: String?
   @Published var progress = ""
   @Published var indexing = false
-  @Published var marks = [UUID: [Highlight]]()
+  @Published private(set) var papersWithNotes = Set<UUID>()
+  @Published private(set) var marks = [UUID: [Highlight]]()
   @Published var library: Library?
   @Published var refreshID = 0
   private var index: SearchIndex?
@@ -74,7 +74,6 @@ enum Panel: Identifiable {
         if let rule = f?.rule { return rule.includes(p, matching: smart) }
         return !p.collections.isDisjoint(with: descendants)
       case .favorites: return p.favorite
-      case .unread: return p.state == .unread
       case .tag(let t): return p.tags.map(\.canonical).contains(t.canonical)
       case .recent: return p.opened != nil
       default: return true
@@ -121,6 +120,7 @@ enum Panel: Identifiable {
       library = lib
       metadata = [:]
       papers = [:]
+      papersWithNotes = []
       marks = [:]
       stamps = [:]
       selection = []
@@ -143,6 +143,7 @@ enum Panel: Identifiable {
       for id in Set(papers.keys).subtracting(ids) {
         papers[id] = nil
         metadata[id] = nil
+        papersWithNotes.remove(id)
         marks[id] = nil
         stamps[id] = nil
         selection.remove(id)
@@ -164,8 +165,9 @@ enum Panel: Identifiable {
           let pdf = lib.pdf(p).map(lib.stamp) ?? 0
           if pdf != old[2] || force {
             let cache = try index.cached(id)
-            marks[id] = cache?.1 ?? []
-            if pdf > 0 && (cache?.0 != String(pdf) || force) { pending.insert(id) }
+            let current = pdf > 0 && cache?.0 == String(pdf)
+            marks[id] = current ? cache?.1 : nil
+            if pdf > 0 && (!current || force) { pending.insert(id) }
           }
           stamps[id] = [m, n, pdf]
           if old[1] != n { refreshID += 1 }
@@ -177,10 +179,21 @@ enum Panel: Identifiable {
     if !warning.isEmpty && warning != lastWarning { message = warning }
     lastWarning = warning
   }
+  func detailStamp(_ id: UUID) -> [Double] { stamps[id] ?? [] }
+
+  func preview(_ id: UUID) -> (body: String, notes: String) {
+    let stamp = stamps[id]?.last ?? 0
+    return (try? index?.preview(id, stamp: stamp > 0 ? String(stamp) : "")) ?? ("", "")
+  }
+
   func reindex(_ p: Paper) throws {
     guard let lib = library else { return }
-    let notes = try lib.read(lib.notes(p.id)) ?? Data()
-    try index?.update(p, notes: String(decoding: notes, as: UTF8.self))
+    let notes = String(decoding: try lib.read(lib.notes(p.id)) ?? Data(), as: UTF8.self)
+    try index?.update(p, notes: notes)
+    let hasNotes = !notes.clean.isEmpty
+    if papersWithNotes.contains(p.id) != hasNotes {
+      if hasNotes { papersWithNotes.insert(p.id) } else { papersWithNotes.remove(p.id) }
+    }
   }
   private func processPDFs() {
     guard queueTask == nil, !pending.isEmpty, let lib = library else { return }
@@ -192,7 +205,9 @@ enum Panel: Identifiable {
         do {
           let data = try await Task.detached(priority: .utility) { try Reader.extract(pdf) }.value
           if Task.isCancelled { return }
-          guard lib.stamp(pdf) == stamp else { continue }
+          guard let current = papers[id], lib.pdf(current) == pdf, lib.stamp(pdf) == stamp else {
+            continue
+          }
           try index?.indexPDF(id, stamp: String(stamp), body: data.0, marks: data.1)
           marks[id] = data.1
         } catch {

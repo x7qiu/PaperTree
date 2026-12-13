@@ -49,8 +49,11 @@ package enum Reader {
           if let note = a.contents?.clean, !note.isEmpty, !parts.contains(note) {
             parts.append(note)
           }
-          if !parts.isEmpty {
-            marks.append(Highlight(page: i + 1, text: parts.joined(separator: "\n")))
+          // Image-only pages can have real highlights without selectable text.
+          let highlight = kind == "Highlight"
+          if highlight || !parts.isEmpty {
+            marks.append(
+              Highlight(page: i + 1, text: parts.joined(separator: "\n"), isHighlight: highlight))
           }
         }
       }
