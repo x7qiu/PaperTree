@@ -37,15 +37,15 @@ private struct PaperDetails: View {
     VStack(spacing: 0) {
       HStack {
         Text("PAPER DETAILS").font(.caption.weight(.semibold)).tracking(1)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Color.mutedInk)
         Spacer()
         Button {
           s.update([paper.id]) { $0.favorite.toggle() }
         } label: {
           Image(systemName: paper.favorite ? "star.fill" : "star")
-            .foregroundStyle(paper.favorite ? Color.orange : .secondary)
+            .foregroundStyle(paper.favorite ? Color.amber : Color.mutedInk)
         }.buttonStyle(.plain).help(paper.favorite ? "Remove from Favorites" : "Add to Favorites")
-        Button("Edit") { s.panel = .edit(paper) }.controlSize(.small)
+        Button("Edit") { s.panel = .edit(paper) }.buttonStyle(.plain).foregroundStyle(Color.pine)
         Menu {
           PaperMenu(ids: [paper.id])
         } label: {
@@ -57,6 +57,7 @@ private struct PaperDetails: View {
         VStack(alignment: .leading, spacing: 18) {
           heading
           actions
+          CitationLinks(paper: paper)
           Divider()
           abstractSection
           Divider()
@@ -66,9 +67,10 @@ private struct PaperDetails: View {
             HStack {
               Text("My Notes").font(.headline)
               Spacer()
-              Button("Open Notes") { openWindow(value: noteKey) }.buttonStyle(.link)
+              Button("Open Notes") { openWindow(value: noteKey) }.buttonStyle(.plain)
+                .foregroundStyle(Color.pine)
             }
-            Text(verbatim: notes).lineLimit(4).lineSpacing(2).foregroundStyle(.secondary)
+            Text(verbatim: notes).lineLimit(4).lineSpacing(2).foregroundStyle(Color.mutedInk)
           }
           Divider()
           references
@@ -77,6 +79,7 @@ private struct PaperDetails: View {
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
       }
     }
+    .foregroundStyle(Color.forestInk)
     .task(id: s.detailStamp(paper.id)) { await loadPreview() }
     .sheet(isPresented: $editing) {
       AbstractEditor(paper: paper, initial: abstract)
@@ -91,16 +94,16 @@ private struct PaperDetails: View {
         Text(publication).font(.callout.weight(.semibold)).foregroundStyle(Color.pine)
           .textSelection(.enabled)
       }
-      Text(paper.title).font(.system(size: 19, weight: .semibold))
+      Text(paper.title).font(.system(size: 19, weight: .semibold)).foregroundStyle(Color.forestInk)
         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
       let authors = paper.authors.components(separatedBy: ";").map(\.clean).filter { !$0.isEmpty }
       if !authors.isEmpty {
         Text((expandedAuthors ? authors : Array(authors.prefix(3))).joined(separator: ", "))
-          .foregroundStyle(.secondary).textSelection(.enabled)
+          .foregroundStyle(Color.mutedInk).textSelection(.enabled)
         if authors.count > 3 {
           Button(expandedAuthors ? "Show fewer" : "Show all \(authors.count) authors") {
             expandedAuthors.toggle()
-          }.buttonStyle(.link).font(.callout)
+          }.buttonStyle(.plain).foregroundStyle(Color.pine).font(.callout)
         }
       }
     }
@@ -113,12 +116,12 @@ private struct PaperDetails: View {
       } label: {
         Label(paper.file.isEmpty ? "Attach PDF" : "Open PDF", systemImage: "doc.richtext")
           .frame(maxWidth: .infinity)
-      }.buttonStyle(.borderedProminent)
+      }.buttonStyle(LibraryButtonStyle(prominent: true))
       Button {
         openWindow(value: noteKey)
       } label: {
         Label("My Notes", systemImage: "square.and.pencil").frame(maxWidth: .infinity)
-      }.help("Open this paper’s notes in a separate window (⌘N)")
+      }.buttonStyle(LibraryButtonStyle()).help("Open this paper’s notes in a separate window (⌘N)")
     }.controlSize(.large)
   }
 
@@ -127,7 +130,7 @@ private struct PaperDetails: View {
       HStack(spacing: 8) {
         Text("Abstract").font(.headline)
         if paper.abstract.clean.isEmpty && !detected.isEmpty {
-          Text("From PDF").font(.caption).foregroundStyle(.secondary)
+          Text("From PDF").font(.caption).foregroundStyle(Color.mutedInk)
         }
         Spacer()
         if !abstract.isEmpty {
@@ -135,7 +138,7 @@ private struct PaperDetails: View {
             s.copy(abstract)
             copied = true
           } label: {
-            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+            Image(systemName: copied ? "checkmark" : "doc.on.doc").foregroundStyle(Color.pine)
           }.buttonStyle(.plain).help("Copy abstract")
             .task(id: copied) {
               if copied {
@@ -144,7 +147,8 @@ private struct PaperDetails: View {
               }
             }
         }
-        Button(abstract.isEmpty ? "Add…" : "Edit…") { editing = true }.buttonStyle(.link)
+        Button(abstract.isEmpty ? "Add…" : "Edit…") { editing = true }.buttonStyle(.plain)
+          .foregroundStyle(Color.pine)
       }
       if !abstract.isEmpty {
         Text(verbatim: abstract).font(.system(size: 14)).lineSpacing(4)
@@ -153,14 +157,14 @@ private struct PaperDetails: View {
         HStack {
           ProgressView().controlSize(.small)
           Text("Reading PDF…")
-        }.foregroundStyle(.secondary)
+        }.foregroundStyle(Color.mutedInk)
       } else {
         Text(
           paper.file.isEmpty
             ? "No abstract saved. Attach a PDF or add an abstract."
             : "No abstract found in the PDF. You can add one manually."
         )
-        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(Color.mutedInk).fixedSize(horizontal: false, vertical: true)
       }
     }
   }
@@ -170,13 +174,12 @@ private struct PaperDetails: View {
       HStack {
         Text("Tags").font(.headline)
         Spacer()
-        Button(paper.tags.isEmpty ? "Add Tags" : "Manage") { s.panel = .tags }.buttonStyle(.link)
+        Button(paper.tags.isEmpty ? "Add Tags" : "Manage") { s.panel = .tags }.buttonStyle(.plain)
+          .foregroundStyle(Color.pine)
       }
       if !paper.tags.isEmpty {
-        LazyVGrid(
-          columns: [GridItem(.adaptive(minimum: 104), alignment: .leading)], alignment: .leading
-        ) {
-          ForEach(paper.tags, id: \.self) { tag in
+        TagFlow(spacing: 6) {
+          ForEach(paper.displayTags, id: \.self) { tag in
             Button {
               s.source = .tag(tag)
             } label: {
@@ -190,7 +193,8 @@ private struct PaperDetails: View {
       if !folders.isEmpty {
         Text("Collections").font(.headline)
         ForEach(folders) { f in
-          Button(f.name) { s.source = .folder(f.id) }.buttonStyle(.link)
+          Button(f.name) { s.source = .folder(f.id) }.buttonStyle(.plain).foregroundStyle(
+            Color.pine)
         }
       }
     }
@@ -209,7 +213,7 @@ private struct PaperDetails: View {
           Button {
             s.copy(paper.key)
           } label: {
-            Image(systemName: "doc.on.doc")
+            Image(systemName: "doc.on.doc").foregroundStyle(Color.pine)
           }
           .buttonStyle(.plain).help("Copy citation key")
         }
@@ -229,11 +233,11 @@ private struct PaperDetails: View {
             s.source = .all
             s.filter = Filter()
             s.selection = [r.id]
-          }.buttonStyle(.link)
+          }.buttonStyle(.plain).foregroundStyle(Color.pine)
         }
       }
       Text("Added " + paper.added.formatted(date: .abbreviated, time: .omitted))
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.caption).foregroundStyle(Color.mutedInk)
     }
   }
 
@@ -244,7 +248,7 @@ private struct PaperDetails: View {
         LazyVStack(alignment: .leading, spacing: 8) {
           ForEach(marks.indices, id: \.self) { i in
             VStack(alignment: .leading, spacing: 5) {
-              Text("PAGE \(marks[i].page)").font(.caption.bold()).foregroundStyle(.secondary)
+              Text("PAGE \(marks[i].page)").font(.caption.bold()).foregroundStyle(Color.mutedInk)
               Text(marks[i].text.isEmpty ? "Highlight without selectable text" : marks[i].text)
                 .textSelection(.enabled)
             }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -297,9 +301,9 @@ private struct AbstractEditor: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       Text("Abstract").font(.title2.bold())
-      Text(paper.title).lineLimit(2).foregroundStyle(.secondary)
+      Text(paper.title).lineLimit(2).foregroundStyle(Color.mutedInk)
       TextEditor(text: $draft).font(.body).lineSpacing(3).padding(8)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color.paperField, in: RoundedRectangle(cornerRadius: 8))
         .disabled(busy)
       if !message.isEmpty { Text(message).foregroundStyle(.orange) }
       HStack {

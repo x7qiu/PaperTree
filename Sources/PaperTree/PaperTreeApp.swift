@@ -2,15 +2,53 @@ import PaperTreeCore
 import SwiftUI
 
 extension Color {
-  static let pine = Color(
-    nsColor: NSColor(name: nil) { appearance in
-      if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-        return NSColor(srgbRed: 0.32, green: 0.86, blue: 0.69, alpha: 1)
-      }
-      return NSColor(srgbRed: 0.025, green: 0.43, blue: 0.32, alpha: 1)
-    })
-  static let swatches: [Color] = [.pine, .indigo, .orange, .pink, .blue, .purple, .teal, .brown]
+  // Warm light surfaces follow system appearance. Leave dark surfaces native.
+  private static func adaptive(_ hex: Int, dark: NSColor) -> Color {
+    let light = NSColor(
+      srgbRed: CGFloat((hex >> 16) & 255) / 255,
+      green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+    return Color(
+      nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+      })
+  }
+
+  static let pine = adaptive(
+    0x296449, dark: NSColor(srgbRed: 0.32, green: 0.86, blue: 0.69, alpha: 1))
+  static let forestInk = adaptive(0x213C2C, dark: NSColor(white: 0.93, alpha: 1))
+  static let mutedInk = adaptive(0x516852, dark: NSColor(white: 0.72, alpha: 1))
+  static let sage = adaptive(0xE5EDDC, dark: .windowBackgroundColor)
+  static let parchment = adaptive(0xFCFAF2, dark: .controlBackgroundColor)
+  static let paperPanel = adaptive(0xF5F6EA, dark: .windowBackgroundColor)
+  static let paperField = adaptive(0xFFFEF8, dark: .textBackgroundColor)
+  static let amber = adaptive(0xAE610E, dark: .systemOrange)
+  static let swatches: [Color] = [
+    .pine, adaptive(0x5751A5, dark: .systemIndigo), .amber,
+    adaptive(0xAF385D, dark: .systemPink), adaptive(0x2C638B, dark: .systemBlue),
+    adaptive(0x7C5190, dark: .systemPurple), adaptive(0x236C70, dark: .systemTeal),
+    adaptive(0x805834, dark: .systemBrown),
+  ]
 }
+struct LibraryButtonStyle: ButtonStyle {
+  @Environment(\.isEnabled) private var enabled
+  @Environment(\.colorScheme) private var scheme
+  var prominent = false
+
+  func makeBody(configuration: Configuration) -> some View {
+    let contrast = scheme == .dark ? Color.black : Color.white
+    let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+    return configuration.label
+      .font(.callout.weight(.medium))
+      .lineLimit(1)
+      .padding(.horizontal, 10).frame(height: 29)
+      .foregroundStyle(prominent ? contrast : Color.pine)
+      .background(prominent ? Color.pine : Color.pine.opacity(0.08), in: shape)
+      .overlay { shape.stroke(Color.pine.opacity(prominent ? 0 : 0.20), lineWidth: 1) }
+      .contentShape(shape)
+      .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
+  }
+}
+
 extension Store {
   func color(_ tag: String) -> Color {
     let slot = catalog.colorSlot(for: tag)
@@ -31,6 +69,7 @@ struct NoteKey: Codable, Hashable {
         .frame(minWidth: 880, minHeight: 550)
         .tint(.pine)
     }
+    .windowToolbarStyle(.unifiedCompact)
     .defaultSize(width: 1240, height: 770)
     .commands {
       CommandGroup(replacing: .newItem) {
@@ -41,6 +80,9 @@ struct NoteKey: Codable, Hashable {
         Divider()
         Button("Choose Library…") { store.chooseLibrary() }.disabled(!store.progress.isEmpty)
         Button("Export Selected as BibTeX…") { store.export() }.disabled(store.selection.isEmpty)
+        Button(store.updatingCounts ? "Stop Citation Refresh" : "Refresh Citations") {
+          if store.updatingCounts { store.cancelCounts() } else { store.refreshCounts() }
+        }.disabled(!store.updatingCounts && store.activePapers.isEmpty)
         Button("Refresh Library and PDF Index") { store.refresh(force: true) }.keyboardShortcut(
           "r", modifiers: [.command, .shift])
       }
@@ -55,6 +97,9 @@ struct NoteKey: Codable, Hashable {
             openWindow(value: NoteKey(id: p.id, root: lib.root))
           }
         }.keyboardShortcut("n").disabled(store.selected.count != 1)
+        Button("References and Citations…") {
+          if let id = store.selection.first { store.panel = .citations(id, .references) }
+        }.keyboardShortcut("r", modifiers: [.command, .option]).disabled(store.selection.count != 1)
         Button("Manage Tags…") { store.panel = .tags }.keyboardShortcut("t").disabled(
           store.selection.isEmpty)
         Button("Copy BibTeX") {
@@ -75,37 +120,106 @@ struct LibraryView: View {
   @ViewState private var targeted = false
   @ViewState private var showDetails = true
   @FocusState private var searching: Bool
-  var body: some View {
-    NavigationSplitView {
-      Sidebar().navigationSplitViewColumnWidth(min: 170, ideal: 205, max: 320)
-    } detail: {
-      VStack(spacing: 0) {
-        HStack(spacing: 12) {
-          Text(s.title).font(.system(size: 23, weight: .semibold)).lineLimit(1)
-          Text("\(s.visible.count)").font(.callout.monospacedDigit().weight(.medium))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
-          Spacer()
-          if s.filter.active {
-            Button("Clear") { s.filter = Filter() }.buttonStyle(.link)
+
+  private var libraryHeader: some View {
+    GeometryReader { width in
+      VStack(spacing: 12) {
+        HStack(spacing: 9) {
+          Text(s.title).font(.system(size: 22, weight: .semibold)).foregroundStyle(Color.forestInk)
+            .lineLimit(1).truncationMode(.tail).help(s.title)
+          Text(s.visible.count.formatted()).font(.callout.monospacedDigit().weight(.medium))
+            .foregroundStyle(Color.pine).padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Color.pine.opacity(0.10), in: Capsule()).fixedSize()
+          Spacer(minLength: 0)
+          if width.size.width >= 460 {
+            libraryActions.labelStyle(.titleAndIcon).fixedSize()
+          } else {
+            libraryActions.labelStyle(.iconOnly).fixedSize()
+          }
+        }
+        HStack(spacing: 9) {
+          HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Color.pine)
+            TextField(
+              width.size.width < 445 ? "Search" : "Search papers and notes", text: $s.filter.query
+            )
+            .textFieldStyle(.plain).focused($searching)
+            if !s.filter.query.isEmpty {
+              Button {
+                s.filter.query = ""
+              } label: {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+              }.buttonStyle(.plain).help("Clear search")
+            }
+          }
+          .padding(.horizontal, 10).frame(height: 30)
+          .background(Color.paperField, in: RoundedRectangle(cornerRadius: 8))
+          .overlay {
+            RoundedRectangle(cornerRadius: 8).stroke(
+              Color.pine.opacity(searching ? 0.7 : 0.22), lineWidth: 1)
+          }
+          if !s.filter.tags.clean.isEmpty || !s.filter.venue.clean.isEmpty
+            || !s.filter.from.clean.isEmpty || !s.filter.to.clean.isEmpty
+          {
+            Button {
+              s.filter = Filter()
+            } label: {
+              Label("Clear filters", systemImage: "xmark.circle").labelStyle(.iconOnly)
+            }.help("Clear all filters")
           }
           Button {
             filters.toggle()
           } label: {
             Label(
               "Filter",
-              systemImage: "line.3.horizontal.decrease.circle" + (s.filter.active ? ".fill" : ""))
-          }
-          .popover(isPresented: $filters) { FilterPopover(show: $filters) }
+              systemImage: "line.3.horizontal.decrease.circle" + (s.filter.active ? ".fill" : "")
+            )
+            .labelStyle(.titleAndIcon).fixedSize()
+          }.popover(isPresented: $filters) { FilterPopover(show: $filters) }
           if !s.selection.isEmpty {
             Menu {
               PaperMenu(ids: s.selection)
             } label: {
-              Image(systemName: "ellipsis.circle")
-            }.fixedSize()
+              Label("Paper actions", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
           }
-        }.padding(.horizontal, 20).padding(.vertical, 15)
+          Button {
+            showDetails.toggle()
+          } label: {
+            Label("Inspector", systemImage: "sidebar.right").labelStyle(.iconOnly)
+          }.disabled(s.selection.isEmpty).help("Toggle paper details")
+        }.buttonStyle(.plain).foregroundStyle(Color.pine)
+      }
+      .padding(.horizontal, 16).frame(maxHeight: .infinity)
+    }.frame(height: 94)
+      .background(Color.paperPanel)
+  }
+
+  private var libraryActions: some View {
+    HStack(spacing: 8) {
+      CitationRefreshButton().buttonStyle(LibraryButtonStyle())
+      Button {
+        s.browse()
+      } label: {
+        Label("Import", systemImage: "plus")
+      }
+      .buttonStyle(LibraryButtonStyle(prominent: true))
+      .disabled(!s.progress.isEmpty || s.library == nil)
+      .help("Import PDFs or BibTeX (⌘I)")
+    }
+  }
+
+  var body: some View {
+    NavigationSplitView {
+      Sidebar().navigationSplitViewColumnWidth(min: 170, ideal: 205, max: 320)
+    } detail: {
+      VStack(spacing: 0) {
+        libraryHeader
         Divider()
+        if s.source == .mostCited || s.updatingCounts || !s.citationNotice.isEmpty {
+          CitationSummaryBar()
+          Divider()
+        }
         PaperList()
         Divider()
         HStack(spacing: 8) {
@@ -127,7 +241,7 @@ struct LibraryView: View {
             }.buttonStyle(.plain).help(lib.root.path)
           }
         }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 15).padding(.vertical, 8)
-      }.background(Color(nsColor: .controlBackgroundColor))
+      }.background(Color.parchment)
         .overlay {
           if targeted {
             RoundedRectangle(cornerRadius: 10).stroke(Color.pine, lineWidth: 3).allowsHitTesting(
@@ -145,42 +259,12 @@ struct LibraryView: View {
           isPresented: Binding(
             get: { showDetails && !s.selection.isEmpty }, set: { showDetails = $0 })
         ) {
-          Inspector().inspectorColumnWidth(min: 285, ideal: 360, max: 520)
+          Inspector().background(Color.paperPanel).inspectorColumnWidth(
+            min: 285, ideal: 360, max: 520)
         }
     }
+    .background(LibraryTagDrag(store: s))
     .navigationTitle("PaperTree")
-    .toolbar {
-      ToolbarItem(placement: .primaryAction) {
-        Button {
-          s.browse()
-        } label: {
-          Label("Import", systemImage: "plus").labelStyle(.titleAndIcon)
-        }
-        .disabled(!s.progress.isEmpty || s.library == nil).help("Import PDFs or BibTeX (⌘I)")
-      }
-      ToolbarItem(placement: .primaryAction) {
-        HStack(spacing: 6) {
-          Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-          TextField("Search papers and notes", text: $s.filter.query).textFieldStyle(.plain)
-            .focused($searching)
-          if !s.filter.query.isEmpty {
-            Button {
-              s.filter.query = ""
-            } label: {
-              Image(systemName: "xmark.circle.fill")
-            }.buttonStyle(.plain)
-          }
-        }.padding(.horizontal, 8).padding(.vertical, 5).frame(width: 234).background(
-          .quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-      }
-      ToolbarItem {
-        Button {
-          showDetails.toggle()
-        } label: {
-          Label("Inspector", systemImage: "sidebar.right")
-        }.disabled(s.selection.isEmpty)
-      }
-    }
     .background(Button("") { searching = true }.keyboardShortcut("f").hidden())
     .onChange(of: s.selection) { _, ids in
       if ids.count == 1 { showDetails = true }
@@ -205,6 +289,7 @@ struct LibraryView: View {
       case .tags: TagEditor()
       case .libraryTag(let tag, let deleting): LibraryTagEditor(tag: tag, deleting: deleting)
       case .preferences: Preferences()
+      case .citations(let id, let direction): CitationBrowser(id: id, direction: direction)
       }
     }
     .alert(
@@ -227,13 +312,18 @@ struct LibraryView: View {
 struct Sidebar: View {
   @EnvironmentObject var s: Store
   func item(_ source: Source, _ icon: String) -> some View {
-    Label(source.fixedTitle, systemImage: icon).tag(source)
+    Label {
+      Text(source.fixedTitle).foregroundStyle(s.source == source ? Color.primary : Color.forestInk)
+    } icon: {
+      Image(systemName: icon).foregroundStyle(s.source == source ? Color.primary : Color.pine)
+    }.tag(source)
   }
   var body: some View {
     List(selection: $s.source) {
       Section("Library") {
         item(.all, "books.vertical")
         item(.favorites, "star")
+        item(.mostCited, "chart.bar.xaxis")
         item(.added, "calendar.badge.plus")
         item(.recent, "clock")
         item(.trash, "trash")
@@ -259,17 +349,22 @@ struct Sidebar: View {
           } icon: {
             Circle().fill(s.color(tag)).frame(width: 9, height: 9)
           }
+          .background(TagRowMarker(.tag(tag)))
           .tag(Source.tag(tag)).contextMenu { TagMenu(tag: tag) }
         }
       }
     }.listStyle(.sidebar)
-      .safeAreaInset(edge: .bottom) {
+      .scrollContentBackground(.hidden)
+      .background(Color.sage)
+      .foregroundStyle(Color.forestInk)
+      .tint(.pine)
+      .safeAreaInset(edge: .bottom, spacing: 0) {
         HStack {
           Button {
             s.panel = .preferences
           } label: {
             Label("Library Settings", systemImage: "gearshape")
-          }.buttonStyle(.plain)
+          }.buttonStyle(.plain).foregroundStyle(Color.pine)
           Spacer()
           Menu {
             Button("New Collection…") { s.panel = .folder(Folder("")) }
@@ -277,17 +372,17 @@ struct Sidebar: View {
           } label: {
             Image(systemName: "plus")
           }.menuStyle(.borderlessButton).fixedSize()
-        }.font(.callout).foregroundStyle(.secondary).padding(12)
+        }.font(.callout).foregroundStyle(.secondary).padding(12).background(Color.sage)
       }
   }
   func header(_ name: String, smart: Bool) -> some View {
     HStack {
-      Text(name)
+      Text(name).foregroundStyle(Color.mutedInk)
       Spacer()
       Button {
         s.panel = .folder(Folder("", rule: smart ? s.filter : nil))
       } label: {
-        Image(systemName: "plus")
+        Image(systemName: "plus").foregroundStyle(Color.pine)
       }.buttonStyle(.plain)
     }
   }

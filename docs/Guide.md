@@ -4,6 +4,8 @@
 
 ## Start here
 
+Light mode uses sage and warm ivory. Dark mode follows your Mac’s appearance. When the paper list narrows, **Import** becomes a plus icon and **Refresh Citations** becomes a circular arrow.
+
 Open **PaperTree**. PaperTree creates a library in **Documents/PaperTree Library** by default. To start with a different folder, choose **File → Choose Library** before importing. Choose a dedicated folder. The app never moves an existing library when you switch.
 
 1. Drop PDF or UTF-8 BibTeX files on the main pane, or use ⌘I. PaperTree copies PDFs. Your source files stay in place.
@@ -16,9 +18,9 @@ Open **PaperTree**. PaperTree creates a library in **Documents/PaperTree Library
 
 ## Notes and highlights at a glance
 
-The **Marks** column shows a green note icon when your Markdown notes contain text or an image, and an orange highlighter for highlights embedded in the PDF. Hover over the icons to see the highlight count. Both appear automatically. Comments, underlines, and strikeouts remain accessible in the inspector.
+The paper list shows a green note icon beside the title when your Markdown notes contain text or an image, and an amber highlighter for highlights embedded in the PDF. Hover over the icons to see the highlight count. Both appear automatically. Comments, underlines, and strikeouts remain accessible in the inspector.
 
-On the first launch after upgrading, PaperTree refreshes the local PDF index to distinguish highlights from other annotations. Previously saved Smart Collections keep their other filters. A collection that only filtered by reading status now matches all active papers. Upgrade all Macs before editing a shared library because older versions expect a reading status field.
+After an upgrade from 1.0, PaperTree refreshes the local PDF index to distinguish highlights from other annotations. Previously saved Smart Collections keep their other filters. A collection that only filtered by reading status now matches all active papers. Upgrade all Macs before editing a shared library because older versions expect a reading status field.
 
 ## Read a paper’s abstract
 
@@ -27,6 +29,32 @@ Single-click a paper to see its details, open the PDF, or launch **My Notes** in
 PaperTree shows a saved abstract first. Otherwise it looks for a labelled abstract in the local PDF text, including for papers already in your library. **From PDF** marks automatically extracted text. Use **Edit…** beside the abstract to correct it and save it to the paper’s metadata. Viewing the preview never changes the PDF or metadata.
 
 Scans and unusual layouts may give incomplete results. Use **Add…** to paste an abstract, or **Look Up Online** for an empty abstract when a DOI or arXiv ID is available. The lookup changes only the draft until you save.
+
+## Explore citations
+
+Click the **Citations** column to sort by count. Unmatched papers stay at the bottom in either direction. **Most Cited** opens with the highest count first.
+
+Select a paper. Choose **References** for the papers it cites, or **Cited by** for later work that cites it. You can also press ⌥⌘R.
+
+- **Load Citations** sends the paper’s identifier to OpenAlex. **Refresh** updates counts and reloads the first page of both lists. Use **Load More** for the next 50 links. The app supports up to 10,000 results per direction.
+- **Find Match** lets you search Crossref by title. Check the title, author and year before choosing **Use Match**. You can also enter a DOI, arXiv ID or OpenAlex work ID. Check the matched title, especially for preprints. Matching leaves your paper metadata unchanged.
+- Click a result’s title to open it on OpenAlex. **In Library** opens the local paper. Search and **In my library** filter the loaded pages using known IDs.
+- **Refresh Citations** in the library header updates counts for all active papers, even when a filter is applied. On narrow windows, look for the circular arrow. Choose **Stop Refresh** to cancel. PaperTree sends identifiers to OpenAlex in batches, skips papers without usable IDs and leaves detailed lists untouched. A dash means unknown. The trophy marks the highest positive count among at least two matched records, including ties.
+- **FWCI** is OpenAlex’s field-weighted citation impact. A value of 1 is the expected citation rate for similar works of the same type, year and field. Citation counts alone cannot establish research quality. [How OpenAlex calculates citations](https://help.openalex.org/data/works/citations/)
+
+Citation requests are manual. No PDFs, notes or tags are sent. Citation matches, counts and loaded pages are cached separately on each Mac, under Application Support/PaperTree/Citations. Check the dates for counts and lists separately. The last successful results remain available if a request fails. Editing the paper title or identifier invalidates its match. OpenAlex coverage varies, and linked lists can be shorter than reported totals. If you hit a rate limit, retry later.
+
+## Assign tags
+
+Click a sidebar tag to filter the library. To add a tag, drag it onto a paper row or drag a paper onto the sidebar tag. The highlighted row shows the target. Hold near the top or bottom edge to scroll.
+
+Dragging from or onto a selected row tags the whole selection. An unselected row changes on its own. Drops save immediately and skip duplicates. Press Escape to cancel a drag, ⌘Z to undo a drop, or ⇧⌘Z to redo it. Undo keeps tags the papers already had.
+
+Select one or more papers. Press ⌘T or choose **Manage Tags**. Drag a tag from **All tags** into **Assigned tags**, or click it. The full list scrolls. Use **Find a tag** to narrow it down.
+
+A checkmark means all selected papers have the tag. A fraction such as **1/3** means one of three has it. Dragging that tag adds it to the rest. Click × to remove a tag from the selection. **Save** applies your changes. **Cancel** discards them.
+
+Tags appear alphabetically. Widen the Tags column to reveal more. A +N count shows how many are hidden. Hover over the cell or open Paper Details for the full list.
 
 ## Change a tag everywhere
 

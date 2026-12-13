@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Source: Hashable {
-  case all, favorites, recent, added, trash
+  case all, favorites, recent, added, mostCited, trash
   case folder(UUID)
   case tag(String)
   var fixedTitle: String {
@@ -12,6 +12,7 @@ enum Source: Hashable {
     case .favorites: "Favorites"
     case .added: "Recently Added"
     case .recent: "Recently Opened"
+    case .mostCited: "Most Cited"
     case .trash: "Trash"
     case .tag(let t): t
     case .folder: "Collection"
@@ -21,6 +22,7 @@ enum Source: Hashable {
 enum Panel: Identifiable {
   case edit(Paper)
   case folder(Folder)
+  case citations(UUID, CitationDirection)
   case tags, preferences
   case libraryTag(String, deleting: Bool)
   var id: String { String(describing: self) }
@@ -40,6 +42,11 @@ enum Panel: Identifiable {
   @Published private(set) var marks = [UUID: [Highlight]]()
   @Published var library: Library?
   @Published var refreshID = 0
+  @Published private(set) var citations = [UUID: CitationSnapshot]()
+  @Published private(set) var updatingCounts = false
+  @Published var citationNotice = ""
+  private var countTask: Task<Void, Never>?
+  private var citationCache: CitationCache?
   private var index: SearchIndex?
   private var metadata = [UUID: Data]()
   private var catalogData: Data?
@@ -58,7 +65,7 @@ enum Panel: Identifiable {
     for p in papers.values where !p.trashed {
       for tag in p.tags { unique[tag.canonical] = min(unique[tag.canonical] ?? tag, tag) }
     }
-    return unique.values.sorted { $0.canonical < $1.canonical }
+    return Array(unique.values).alphabetizedTags
   }
   var visible: [Paper] {
     let f = current
@@ -77,6 +84,13 @@ enum Panel: Identifiable {
       case .tag(let t): return p.tags.map(\.canonical).contains(t.canonical)
       case .recent: return p.opened != nil
       default: return true
+      }
+    }
+    if source == .mostCited {
+      return result.sorted {
+        let a = citations[$0.id]?.work.count ?? -1
+        let b = citations[$1.id]?.work.count ?? -1
+        return a == b ? $0.title.localizedStandardCompare($1.title) == .orderedAscending : a > b
       }
     }
     if source == .recent {
@@ -110,6 +124,14 @@ enum Panel: Identifiable {
       let db = try SearchIndex(
         url: base.appendingPathComponent(
           "PaperTree/" + digest(Data(lib.root.path.utf8)) + ".sqlite"))
+      countTask?.cancel()
+      countTask = nil
+      updatingCounts = false
+      citationNotice = ""
+      citations = [:]
+      citationCache = CitationCache(
+        folder: base.appendingPathComponent(
+          "PaperTree/Citations/" + digest(Data(lib.root.path.utf8))))
       queueTask?.cancel()
       queueTask = nil
       pending = []
@@ -141,6 +163,7 @@ enum Panel: Identifiable {
       }
       let ids = Set(try lib.list())
       for id in Set(papers.keys).subtracting(ids) {
+        citations[id] = nil
         papers[id] = nil
         metadata[id] = nil
         papersWithNotes.remove(id)
@@ -157,6 +180,9 @@ enum Panel: Identifiable {
           let changed = force || old[0] != m || old[1] != n
           if changed {
             let (p, data) = try lib.loadPaper(id)
+            if papers[id]?.citationFingerprint != p.citationFingerprint {
+              citations[id] = citationCache?.load(for: p)
+            }
             papers[id] = p
             metadata[id] = data
             try reindex(p)
@@ -223,6 +249,9 @@ enum Panel: Identifiable {
     guard let lib = library else { return false }
     do {
       metadata[p.id] = try lib.write(p, to: lib.record(p.id), expected: metadata[p.id])
+      if papers[p.id]?.citationFingerprint != p.citationFingerprint {
+        citations[p.id] = citationCache?.load(for: p)
+      }
       papers[p.id] = p
       try reindex(p)
       return true
@@ -240,6 +269,27 @@ enum Panel: Identifiable {
       }
     }
   }
+  func applyTagDrop(_ drop: TagDrop, adding: Bool = true, undoManager: UndoManager?) {
+    guard let library else { return }
+    let updates = drop.changes(in: papers, adding: adding)
+    guard !updates.isEmpty else { return }
+    defer {
+      for id in updates.keys { stamps[id] = nil }
+      refresh()
+    }
+    do {
+      try library.writeTagUpdates(updates, metadata: metadata)
+      let affected = TagDrop(tag: drop.tag, ids: Set(updates.keys))
+      undoManager?.registerUndo(withTarget: self) { [weak undoManager, weak library] store in
+        guard let library, store.library === library else { return }
+        store.applyTagDrop(affected, adding: !adding, undoManager: undoManager)
+      }
+      undoManager?.setActionName("Add Tag “\(drop.tag)”")
+    } catch {
+      message = error.localizedDescription
+    }
+  }
+
   func applyTagChange(_ change: TagChange) throws {
     guard let library, progress.isEmpty else { throw Issue("Wait for the import to finish.") }
     do {
@@ -400,6 +450,92 @@ enum Panel: Identifiable {
         message =
           errors.prefix(8).joined(separator: "\n")
           + (errors.count > 8 ? "\nAnd \(errors.count-8) more." : "")
+      }
+    }
+  }
+}
+
+extension Store {
+  var activePapers: [Paper] { papers.values.filter { !$0.trashed } }
+  var mostCitedCount: Int? {
+    let counts = activePapers.compactMap { citations[$0.id]?.work.count }
+    return counts.count > 1 ? counts.filter { $0 > 0 }.max() : nil
+  }
+
+  func saveCitations(_ value: CitationSnapshot, for paper: Paper) throws {
+    guard let current = papers[paper.id], value.matches(current), let citationCache else {
+      throw Issue("This paper has changed. Close this panel and try again.")
+    }
+    try citationCache.save(value, for: current)
+    citations[current.id] = value
+  }
+
+  func cancelCounts() { countTask?.cancel() }
+
+  func refreshCounts(using service: OpenAlex = OpenAlex()) {
+    guard !updatingCounts, let lib = library else { return }
+    let active = activePapers
+    var matched = [String: [Paper]]()
+    var unmatched = [String: [Paper]]()
+    for p in active {
+      if let id = citations[p.id]?.work.id {
+        matched[id, default: []].append(p)
+      } else if let doi = p.citationDOI, !doi.contains(","), !doi.contains("|") {
+        unmatched[doi, default: []].append(p)
+      }
+    }
+    let eligible =
+      matched.values.reduce(0) { $0 + $1.count } + unmatched.values.reduce(0) { $0 + $1.count }
+    guard eligible > 0 else {
+      citationNotice = "Select a paper and use Find Match first."
+      return
+    }
+    updatingCounts = true
+    citationNotice = "Contacting OpenAlex…"
+    countTask = Task {
+      var refreshed = 0
+      var checked = 0
+      defer {
+        if lib === library {
+          updatingCounts = false
+          countTask = nil
+        }
+      }
+      do {
+        for (byID, groups) in [(true, matched), (false, unmatched)] {
+          let keys = groups.keys.sorted()
+          for start in stride(from: 0, to: keys.count, by: 25) {
+            try Task.checkCancellation()
+            if checked > 0 { try await Task.sleep(for: .milliseconds(350)) }
+            let chunk = Array(keys[start..<min(start + 25, keys.count)])
+            let result = try await service.batch(chunk, byID: byID)
+            try Task.checkCancellation()
+            guard lib === library else { return }
+            for key in chunk {
+              for p in groups[key] ?? [] {
+                checked += 1
+                guard let work = result[key], let current = papers[p.id], !current.trashed,
+                  current.citationFingerprint == p.citationFingerprint
+                else { continue }
+                try saveCitations(
+                  CitationSnapshot(paper: p, work: work, previous: citations[p.id]), for: p)
+                refreshed += 1
+              }
+            }
+            citationNotice = "Checked \(checked) of \(eligible) papers…"
+          }
+        }
+        citationNotice = "Updated \(refreshed) of \(active.count)."
+        if checked > refreshed { citationNotice += " \(checked-refreshed) not found." }
+        let remaining = active.count - eligible
+        if remaining > 0 {
+          citationNotice += remaining == 1 ? " 1 needs a match." : " \(remaining) need a match."
+        }
+      } catch {
+        guard lib === library else { return }
+        citationNotice =
+          "Updated \(refreshed). "
+          + (Task.isCancelled ? "Refresh stopped." : error.localizedDescription)
       }
     }
   }

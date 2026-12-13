@@ -8,6 +8,10 @@ extension Array where Element == String {
     return map(\.clean).filter { !$0.isEmpty && seen.insert($0.canonical).inserted }
   }
 
+  package var alphabetizedTags: [String] {
+    distinctTags.sorted { $0.canonical.localizedStandardCompare($1.canonical) == .orderedAscending }
+  }
+
   package var tagInput: String {
     map { name in
       guard name.contains(",") || name.contains("\"") else { return name }
@@ -46,6 +50,47 @@ extension String {
   }
 
   package var tagList: [String] { tagFields.distinctTags }
+}
+
+/// Edits are deltas, so untouched tags on a mixed selection stay on their
+/// original papers. A dropped name is always one tag, even with commas.
+package struct TagAssignments {
+  private var additions = [String: String]()
+  private var removals = Set<String>()
+  package init() {}
+
+  package mutating func add(_ tag: String) {
+    guard !tag.clean.isEmpty else { return }
+    additions[tag.canonical] = tag.clean
+    removals.remove(tag.canonical)
+  }
+
+  package mutating func remove(_ tag: String) {
+    additions[tag.canonical] = nil
+    removals.insert(tag.canonical)
+  }
+
+  package func applying(to tags: [String]) -> [String] {
+    let kept = tags.filter { !removals.contains($0.canonical) }
+    let updated = (kept + additions.values).distinctTags
+    // Avoid unnecessary metadata writes just to change the display order.
+    return Set(updated.map(\.canonical)) == Set(tags.map(\.canonical))
+      ? tags : updated.alphabetizedTags
+  }
+
+  package func counts(for papers: [Paper]) -> [String: Int] {
+    var counts = [String: Int]()
+    for paper in papers {
+      for key in Set(applying(to: paper.tags).map(\.canonical)) {
+        counts[key, default: 0] += 1
+      }
+    }
+    return counts
+  }
+
+  package func available(in library: [String], selected: [Paper]) -> [String] {
+    (library + selected.flatMap(\.tags) + additions.values).alphabetizedTags
+  }
 }
 
 extension Catalog {
@@ -128,6 +173,37 @@ package struct TagChange {
   }
 }
 
+/// A drag targets the selection only if the row under the pointer belongs to it.
+package struct TagDrop {
+  package let tag: String
+  package let ids: Set<UUID>
+
+  package init(tag: String, row: UUID, selection: Set<UUID>) {
+    self.tag = tag
+    ids = selection.contains(row) ? selection : [row]
+  }
+
+  package init(tag: String, ids: Set<UUID>) {
+    self.tag = tag
+    self.ids = ids
+  }
+
+  // Apply a delta to the current records. Undo leaves unrelated edits intact.
+  package func changes(in papers: [UUID: Paper], adding: Bool = true) -> [UUID: Paper] {
+    var updates = [UUID: Paper]()
+    var edit = TagAssignments()
+    if adding { edit.add(tag) } else { edit.remove(tag) }
+    for id in ids {
+      guard var paper = papers[id], !paper.trashed else { continue }
+      let tags = edit.applying(to: paper.tags)
+      guard tags != paper.tags else { continue }
+      paper.tags = tags
+      updates[id] = paper
+    }
+    return updates
+  }
+}
+
 extension Library {
   /// Preflight the entire snapshot, including previously unrelated papers that
   /// could have acquired this tag through sync. Never overwrite a newer edit.
@@ -140,15 +216,28 @@ extension Library {
     for (id, data) in metadata {
       guard try read(record(id)) == data else { throw stale }
     }
+    try writeTagUpdates(change.papers, metadata: metadata) {
+      _ = try write(change.catalog, to: settings, expected: catalogData)
+    }
+  }
+
+  /// Keep a multi-paper edit together, including when a later write fails.
+  package func writeTagUpdates(
+    _ updates: [UUID: Paper], metadata: [UUID: Data],
+    finish: () throws -> Void = {}
+  ) throws {
+    let stale = Issue("A selected paper changed. Refresh the library and try again.")
     var saved: [(url: URL, before: Data, after: Data)] = []
     do {
-      for id in change.papers.keys.sorted() {
-        guard let original = metadata[id], let paper = change.papers[id] else { throw stale }
+      for id in updates.keys.sorted() {
+        guard let original = metadata[id], let paper = updates[id], paper.id == id else {
+          throw stale
+        }
         let url = record(id)
         let after = try write(paper, to: url, expected: original)
         saved.append((url, original, after))
       }
-      _ = try write(change.catalog, to: settings, expected: catalogData)
+      try finish()
     } catch {
       var failed = 0
       for item in saved.reversed() {

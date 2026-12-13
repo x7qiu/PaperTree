@@ -1,39 +1,40 @@
-[**Download PaperTree 1.1.0**](https://github.com/x7qiu/PaperTree/releases/download/v1.1.0/PaperTree-1.1.0-macOS-arm64.zip) · Apple Silicon · macOS 14+
+[**Download PaperTree 1.2.0**](https://github.com/x7qiu/PaperTree/releases/download/v1.2.0/PaperTree-1.2.0-macOS-arm64.zip) · Apple Silicon · macOS 14+
 
-### Marks replaces reading status
+### A warmer library
 
-Green means notes. Orange means PDF highlights. Hover for a count.
+Light mode now uses sage, ivory and forest green. The toolbar adapts when you open Paper Details.
 
-![Notes and highlights in the new Marks column](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.1.0/docs/screenshots/marks.png)
+![PaperTree 1.2 in light mode with its new toolbar, paper list and details panel](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.2.0/docs/screenshots/library.png)
 
-### Select a paper
+### Follow the citations
 
-<table>
-<tr>
-<td width="47%" valign="top">
-<p><strong>Read the abstract.</strong> Copy it or edit it.</p>
-<img src="https://raw.githubusercontent.com/x7qiu/PaperTree/v1.1.0/docs/screenshots/details.png" alt="Updated Paper Details with an abstract extracted from the local PDF">
-</td>
-<td width="53%" valign="top">
-<p><strong>Open My Notes.</strong> Write in a separate window.</p>
-<img src="https://raw.githubusercontent.com/x7qiu/PaperTree/v1.1.0/docs/screenshots/notes.png" alt="Markdown notes for the selected paper">
-<p><strong>Filter by tag, venue or year.</strong> Save a Smart Collection.</p>
-<img src="https://raw.githubusercontent.com/x7qiu/PaperTree/v1.1.0/docs/screenshots/filters.png" alt="The simplified filter panel without reading status">
-</td>
-</tr>
-</table>
+Open **References** or **Cited by**. Find papers already in your library. Reopen loaded pages offline.
 
-### Upgrading from 1.0
+![Citation browser showing OpenAlex references and local matches](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.2.0/docs/screenshots/citations.png)
 
-- Update all Macs before editing a synced library.
-- Let the PDF index refresh once.
-- Smart Collections keep their other filters. Status-only collections now show all active papers.
+Use **Refresh Citations** for library counts. Use **Refresh** inside a paper for its lists.
+
+### See the most cited papers
+
+Sort by **Citations**. A trophy marks the leader. Notes and highlights now sit beside each title.
+
+![Most Cited with note and highlight icons beside paper titles](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.2.0/docs/screenshots/ranking.png)
+
+### Tag papers in either direction
+
+Drag a tag onto a paper or papers onto a tag. Click to filter. Press ⌘Z to undo.
+
+![Manage Tags with searchable tags and a two-paper selection](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.2.0/docs/screenshots/tags.png)
+
+Press **⌘T** for the full list. Tags sort alphabetically. Widen the column to reveal more.
+
+*Sample papers and citation counts shown.*
 
 ### Install
 
-Unzip the download. Move PaperTree to Applications.
+Unzip the download. Move PaperTree to Applications. The app is ad-hoc signed and not notarized. macOS may block it.
 
-This build is ad-hoc signed. Apple has not notarized it. macOS may block it.
+[Upgrading from 1.0](https://github.com/x7qiu/PaperTree/blob/v1.2.0/docs/Guide.md#notes-and-highlights-at-a-glance) · [Citation data and privacy](https://github.com/x7qiu/PaperTree/blob/v1.2.0/docs/Guide.md#explore-citations)
 
 <details>
 <summary>Verify the download</summary>
@@ -41,7 +42,7 @@ This build is ad-hoc signed. Apple has not notarized it. macOS may block it.
 Download both assets into one folder. Run this command there.
 
 ```sh
-shasum -a 256 -c PaperTree-1.1.0-macOS-arm64.zip.sha256
+shasum -a 256 -c PaperTree-1.2.0-macOS-arm64.zip.sha256
 ```
 
 </details>

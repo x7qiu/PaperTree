@@ -1,44 +1,73 @@
 import PaperTreeCore
 import SwiftUI
 
+struct PaperRow: Identifiable {
+  let paper: Paper
+  let citationCount: Int?
+  var id: UUID { paper.id }
+  var countKey: Int { citationCount ?? -1 }
+
+  static func ordered(_ rows: [Self], by sort: [KeyPathComparator<Self>]) -> [Self] {
+    guard let primary = sort.first else { return rows }
+    let sorted = rows.sorted(using: sort)
+    // An unqueried paper is different from a paper with zero citations.
+    guard primary.keyPath == \Self.countKey, primary.order == .forward else { return sorted }
+    return sorted.filter { $0.citationCount != nil } + sorted.filter { $0.citationCount == nil }
+  }
+}
+
 struct PaperList: View {
   @EnvironmentObject var s: Store
-  @ViewState var sort = [KeyPathComparator<Paper>]()
+  @ViewState var sort = [KeyPathComparator<PaperRow>]()
+  @Environment(\.colorScheme) private var appearance
+
+  private var rows: [PaperRow] {
+    let visible = s.visible
+    let papers =
+      sort.isEmpty && s.source != .recent && s.source != .mostCited
+      ? visible.sorted { $0.added > $1.added } : visible
+    return PaperRow.ordered(
+      papers.map {
+        PaperRow(paper: $0, citationCount: s.citations[$0.id]?.work.count)
+      }, by: sort)
+  }
+
   var body: some View {
-    let papers = s.visible
-    if papers.isEmpty {
+    let items = rows
+    let leader = s.mostCitedCount
+    if items.isEmpty {
       EmptyLibrary()
     } else {
-      Table(
-        sort.isEmpty
-          ? (s.source == .recent ? papers : papers.sorted { $0.added > $1.added })
-          : papers.sorted(using: sort), selection: $s.selection, sortOrder: $sort
-      ) {
-        TableColumn("Title", value: \.title) { p in
-          HStack(spacing: 7) {
+      Table(items, selection: $s.selection, sortOrder: $sort) {
+        TableColumn("Title", value: \.paper.title) { row in
+          let p = row.paper
+          HStack(spacing: 6) {
             Image(
               systemName: p.favorite ? "star.fill" : p.file.isEmpty ? "doc.text" : "doc.richtext"
             )
             .foregroundStyle(
-              s.selection.contains(p.id) ? Color.primary : (p.favorite ? Color.orange : Color.pine))
+              s.selection.contains(p.id) ? Color.primary : (p.favorite ? Color.amber : Color.pine))
             Text(p.title).lineLimit(2).help(p.title)
+            PaperIndicators(store: s, id: p.id).fixedSize()
           }.padding(.vertical, 6)
-        }.width(min: 148, ideal: 205)
-        TableColumn("First Author", value: \.first).width(min: 75, ideal: 94)
-        TableColumn("Year", value: \.year).width(min: 40, ideal: 44, max: 68)
-        TableColumn("Venue", value: \.venue).width(min: 55, ideal: 72)
-        TableColumn("Tags", value: \.tagText) { p in
-          HStack(spacing: 4) {
-            ForEach(p.tags.prefix(2), id: \.self) {
-              TagPill(text: $0, selected: s.selection.contains(p.id))
-            }
-            if p.tags.count > 2 { Text("+\(p.tags.count-2)").font(.caption) }
-          }.help(p.tagText)
-        }.width(min: 65, ideal: 88)
-        TableColumn("Marks") { p in
-          PaperIndicators(id: p.id)
-        }.width(min: 46, ideal: 48, max: 60)
+            .background(TagRowMarker(.paper(p.id)))
+        }.width(min: 150, ideal: 206)
+        TableColumn("First Author", value: \.paper.first).width(min: 72, ideal: 88)
+        TableColumn("Year", value: \.paper.year).width(min: 38, ideal: 40, max: 62)
+        TableColumn("Venue", value: \.paper.venue).width(min: 48, ideal: 65)
+        TableColumn("Tags", value: \.paper.tagText) { row in
+          PaperTagsCell(tags: row.paper.displayTags, selected: s.selection.contains(row.id))
+            .environmentObject(s)
+        }.width(min: 56, ideal: 77)
+        TableColumn("Citations", value: \.countKey) { row in
+          CitationCountCell(record: s.citations[row.id], maximum: row.paper.trashed ? nil : leader)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .background(TagRowMarker(.paper(row.id)))
+        }.width(min: 67, ideal: 74, max: 116)
       }
+      .scrollContentBackground(.hidden)
+      .alternatingRowBackgrounds(appearance == .light ? .disabled : .enabled)
+      .background(Color.parchment)
       .contextMenu(forSelectionType: UUID.self) { ids in
         if !ids.isEmpty { PaperMenu(ids: ids) }
       } primaryAction: { ids in
@@ -54,8 +83,35 @@ struct PaperList: View {
     }
   }
 }
+/// Try the full list first, including the exact overflow count in each shorter choice.
+private struct PaperTagsCell: View {
+  let tags: [String]
+  let selected: Bool
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      ForEach(tags.indices.reversed(), id: \.self) { last in
+        HStack(spacing: 4) {
+          ForEach(tags.prefix(last + 1), id: \.self) { tag in
+            TagPill(text: tag, selected: selected)
+          }
+          if last + 1 < tags.count { Text("+\(tags.count-last-1)").font(.caption) }
+        }.fixedSize()
+      }
+      // Keep a long first tag recognizable in a very narrow column.
+      HStack(spacing: 3) {
+        if let first = tags.first { TagPill(text: first, selected: selected) }
+        if tags.count > 1 { Text("+\(tags.count-1)").font(.caption).fixedSize() }
+      }
+    }
+    .help(tags.joined(separator: ", "))
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(tags.joined(separator: ", "))
+  }
+}
+
 private struct PaperIndicators: View {
-  @EnvironmentObject private var store: Store
+  @ObservedObject var store: Store
   let id: UUID
 
   private func description(hasNotes: Bool, highlights: Int) -> String {
@@ -72,15 +128,17 @@ private struct PaperIndicators: View {
     let hasNotes = store.papersWithNotes.contains(id)
     let highlights = store.marks[id]?.lazy.filter(\.isHighlight).count ?? 0
     let hint = description(hasNotes: hasNotes, highlights: highlights)
-    HStack(spacing: 8) {
-      Image(systemName: "note.text")
-        .foregroundStyle(selected ? Color.primary : Color.pine)
-        .opacity(hasNotes ? 1 : 0)
-      Image(systemName: "highlighter")
-        .foregroundStyle(selected ? Color.primary : Color.orange)
-        .opacity(highlights > 0 ? 1 : 0)
+    HStack(spacing: 4) {
+      if hasNotes {
+        Image(systemName: "note.text")
+          .foregroundStyle(selected ? Color.primary : Color.pine)
+      }
+      if highlights > 0 {
+        Image(systemName: "highlighter")
+          .foregroundStyle(selected ? Color.primary : Color.amber)
+      }
     }
-    .font(.system(size: 13, weight: .medium))
+    .font(.system(size: 11, weight: .medium))
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(hint)
     .accessibilityHidden(!hasNotes && highlights == 0)
@@ -160,6 +218,7 @@ struct PaperMenu: View {
       } else {
         Button("Attach PDF…") { s.browse(attach: id) }
       }
+      Button("References and Citations…") { s.panel = .citations(p.id, .references) }
       Button("Open Notes") { openWindow(value: NoteKey(id: id, root: lib.root)) }
       Button("Edit Details…") { s.panel = .edit(p) }
       Button("Copy Citation Key") { s.copy(p.key) }

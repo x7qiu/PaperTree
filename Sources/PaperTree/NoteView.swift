@@ -99,6 +99,7 @@ struct NoteView: View {
       }.font(.caption).foregroundStyle(.secondary).padding(10)
     }
     .frame(minWidth: 530, minHeight: 360)
+    .background(Color.paperPanel)
     .navigationTitle(s.papers[key.id]?.title ?? "PaperTree Notes")
     .onAppear {
       guard s.library?.root == key.root, s.papers[key.id] != nil else {
@@ -237,6 +238,8 @@ struct MarkdownEditor: NSViewRepresentable {
     v.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
     v.textContainer?.widthTracksTextView = true
     v.textContainerInset = NSSize(width: 18, height: 20)
+    v.backgroundColor = NSColor(Color.parchment)
+    scroll.backgroundColor = NSColor(Color.parchment)
     v.isRichText = false
     v.allowsUndo = true
     v.isAutomaticQuoteSubstitutionEnabled = false

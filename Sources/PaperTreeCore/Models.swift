@@ -41,7 +41,8 @@ package struct Paper: Codable, Identifiable, Equatable {
     first.contains(",")
       ? String(first.prefix(while: { $0 != "," })) : first.components(separatedBy: " ").last ?? ""
   }
-  package var tagText: String { tags.joined(separator: ", ") }
+  package var displayTags: [String] { tags.alphabetizedTags }
+  package var tagText: String { displayTags.joined(separator: ", ") }
   package var suggestedKey: String {
     let word = title.split(separator: " ").first(where: { $0.count > 3 }) ?? title.prefix(10)
     let key = (surname + year + word).filter { $0.isLetter || $0.isNumber }
