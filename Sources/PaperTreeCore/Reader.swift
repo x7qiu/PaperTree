@@ -29,7 +29,8 @@ package enum Reader {
       try Task.checkCancellation()
       autoreleasepool {
         guard let page = doc.page(at: i) else { return }
-        body += (page.string ?? "") + "\n"
+        if i > 0 { body += "\u{c}" }
+        body += (page.string ?? "").replacingOccurrences(of: "\u{c}", with: "\n")
         for a in page.annotations {
           guard let kind = a.type,
             ["Highlight", "Text", "FreeText", "Underline", "StrikeOut"].contains(kind)

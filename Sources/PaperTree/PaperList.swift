@@ -24,7 +24,7 @@ struct PaperList: View {
   private var rows: [PaperRow] {
     let visible = s.visible
     let papers =
-      sort.isEmpty && s.source != .recent && s.source != .mostCited
+      sort.isEmpty && s.searchHits == nil && s.source != .recent && s.source != .mostCited
       ? visible.sorted { $0.added > $1.added } : visible
     return PaperRow.ordered(
       papers.map {
@@ -35,20 +35,26 @@ struct PaperList: View {
   var body: some View {
     let items = rows
     let leader = s.mostCitedCount
-    if items.isEmpty {
+    if items.isEmpty && s.papers.isEmpty {
       EmptyLibrary()
     } else {
       Table(items, selection: $s.selection, sortOrder: $sort) {
         TableColumn("Title", value: \.paper.title) { row in
           let p = row.paper
-          HStack(spacing: 6) {
-            Image(
-              systemName: p.favorite ? "star.fill" : p.file.isEmpty ? "doc.text" : "doc.richtext"
-            )
-            .foregroundStyle(
-              s.selection.contains(p.id) ? Color.primary : (p.favorite ? Color.amber : Color.pine))
-            Text(p.title).lineLimit(2).help(p.title)
-            PaperIndicators(store: s, id: p.id).fixedSize()
+          VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+              Image(
+                systemName: p.favorite ? "star.fill" : p.file.isEmpty ? "doc.text" : "doc.richtext"
+              )
+              .foregroundStyle(
+                s.selection.contains(p.id) ? Color.primary : (p.favorite ? Color.amber : Color.pine)
+              )
+              Text(p.title).lineLimit(2).help(p.title)
+              PaperIndicators(store: s, id: p.id).fixedSize()
+            }
+            if let hit = s.searchHits?[p.id] {
+              SearchContext(hit: hit, selected: s.selection.contains(p.id))
+            }
           }.padding(.vertical, 6)
             .background(TagRowMarker(.paper(p.id)))
         }.width(min: 150, ideal: 206)
@@ -65,6 +71,15 @@ struct PaperList: View {
             .background(TagRowMarker(.paper(row.id)))
         }.width(min: 67, ideal: 74, max: 116)
       }
+      .overlay {
+        if items.isEmpty {
+          if s.searching {
+            ProgressView("Searching…")
+          } else {
+            EmptyLibrary().background(Color.parchment)
+          }
+        }
+      }
       .scrollContentBackground(.hidden)
       .alternatingRowBackgrounds(appearance == .light ? .disabled : .enabled)
       .background(Color.parchment)
@@ -79,10 +94,39 @@ struct PaperList: View {
         s.update(s.selection) { $0.trashed = s.source != .trash }
         s.selection = []
       }
-      .onChange(of: s.source) { _, _ in sort = [] }
+      .onChange(of: s.source) { _, _ in if !sort.isEmpty { sort = [] } }
+      .onChange(of: s.filter.query) { _, _ in if !sort.isEmpty { sort = [] } }
+      .onChange(of: s.filter.scope) { _, _ in if !sort.isEmpty { sort = [] } }
     }
   }
 }
+private struct SearchContext: View {
+  let hit: SearchHit
+  let selected: Bool
+
+  var body: some View {
+    let title = hit.source == "Title"
+    let label = title ? "Title match" : hit.source
+    HStack(spacing: 5) {
+      Text(label).fontWeight(.semibold).foregroundStyle(selected ? Color.primary : Color.pine)
+        .layoutPriority(1)
+      if !hit.source.hasPrefix("Title") {
+        Text(excerpt).foregroundStyle(selected ? Color.primary : Color.mutedInk)
+      }
+    }
+    .font(.caption).lineLimit(1)
+    .help(hit.source + " · " + hit.excerpt)
+  }
+
+  private var excerpt: AttributedString {
+    var text = AttributedString(hit.excerpt)
+    if !hit.matched.isEmpty, let range = text.range(of: hit.matched, options: .caseInsensitive) {
+      text[range].font = .caption.bold()
+    }
+    return text
+  }
+}
+
 /// Try the full list first, including the exact overflow count in each shorter choice.
 private struct PaperTagsCell: View {
   let tags: [String]
@@ -185,6 +229,9 @@ struct EmptyLibrary: View {
             s.library == nil)
         }.controlSize(.large).padding(.top, 6).disabled(!s.progress.isEmpty)
       } else if s.filter.active {
+        if s.filter.scope != .everything && !s.filter.query.clean.isEmpty {
+          Button("Search Everything") { s.filter.scope = .everything }
+        }
         Button("Clear Filters") { s.filter = Filter() }
       } else if s.source != .trash {
         Text("Select papers in All Papers and use the actions menu to organize them.")
@@ -215,6 +262,10 @@ struct PaperMenu: View {
       if let url = lib.pdf(p) {
         Button("Open PDF") { s.openPDF(p) }
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        let history = lib.previousPDFs(p.id)
+        if FileManager.default.fileExists(atPath: history.path) {
+          Button("Show Previous PDFs in Finder") { NSWorkspace.shared.open(history) }
+        }
       } else {
         Button("Attach PDF…") { s.browse(attach: id) }
       }

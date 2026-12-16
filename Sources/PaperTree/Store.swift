@@ -25,19 +25,40 @@ enum Panel: Identifiable {
   case citations(UUID, CitationDirection)
   case tags, preferences
   case libraryTag(String, deleting: Bool)
+  case arrangeTag(name: String?, parent: String?)
   var id: String { String(describing: self) }
 }
 
 @MainActor final class Store: ObservableObject {
   @Published var papers = [UUID: Paper]()
-  @Published var catalog = Catalog()
-  @Published var source: Source? = .all
+  @Published var catalog = Catalog() {
+    didSet { if oldValue.folders != catalog.folders { requestSearch() } }
+  }
+  @Published var source: Source? = .all {
+    didSet {
+      guard source != oldValue else { return }
+      // A tag rename follows the tag and keeps the existing query.
+      if case .tag(let name) = oldValue, !tags.contains(name) {
+        requestSearch()
+        return
+      }
+      let hadQuery = !filter.query.isEmpty || filter.scope != .everything
+      if filter != Filter() { filter = Filter() }
+      if !hadQuery { requestSearch() }
+    }
+  }
   @Published var selection = Set<UUID>()
-  @Published var filter = Filter()
+  @Published var filter = Filter() {
+    didSet {
+      if oldValue.query != filter.query || oldValue.scope != filter.scope { requestSearch() }
+    }
+  }
   @Published var panel: Panel?
   @Published var message: String?
   @Published var progress = ""
   @Published var indexing = false
+  @Published private(set) var transferring = false
+  var pendingNotes = Set<NoteKey>()
   @Published private(set) var papersWithNotes = Set<UUID>()
   @Published private(set) var marks = [UUID: [Highlight]]()
   @Published var library: Library?
@@ -65,13 +86,65 @@ enum Panel: Identifiable {
     for p in papers.values where !p.trashed {
       for tag in p.tags { unique[tag.canonical] = min(unique[tag.canonical] ?? tag, tag) }
     }
+    if let nodes = catalog.tagNodes {
+      for (key, node) in nodes { unique[key] = node.name }
+    }
     return Array(unique.values).alphabetizedTags
   }
+  private var reader: SearchReader?
+  private var searchTask: Task<Void, Never>?
+  private var completedRevision = -1
+  @Published private(set) var searching = false
+  @Published private var hits: [UUID: SearchHit]?
+  @Published private var smartHits: [UUID: SearchHit]?
+
+  var searchHits: [UUID: SearchHit]? { hits ?? smartHits }
+
+  private func requestSearch(indexChanged: Bool = false) {
+    guard let reader, let index else { return }
+    if indexChanged && (searching || completedRevision == index.revision) { return }
+    searchTask?.cancel()
+    let query = filter
+    let rule = current?.rule ?? Filter()
+    if query.query.clean.isEmpty { hits = nil }
+    if rule.query.clean.isEmpty { smartHits = nil } else if smartHits == nil { smartHits = [:] }
+    guard !query.query.clean.isEmpty || !rule.query.clean.isEmpty else {
+      completedRevision = index.revision
+      searching = false
+      return
+    }
+    searching = true
+    let revision = index.revision
+    searchTask = Task { [weak self] in
+      do {
+        if !indexChanged { try await Task.sleep(for: .milliseconds(150)) }
+        let direct = try await reader.search(query.query, scope: query.scope, revision: revision)
+        let saved = try await reader.search(rule.query, scope: rule.scope, revision: revision)
+        guard let self, !Task.isCancelled else { return }
+        self.hits = direct
+        self.smartHits = saved
+        self.completedRevision = revision
+        self.searching = false
+        if !self.selection.isEmpty { self.selection.formIntersection(Set(self.visible.map(\.id))) }
+        if revision != index.revision { self.requestSearch(indexChanged: true) }
+      } catch {
+        guard let self, !Task.isCancelled else { return }
+        self.searching = false
+        self.completedRevision = revision
+        self.hits = query.query.clean.isEmpty ? nil : [:]
+        self.smartHits = rule.query.clean.isEmpty ? nil : [:]
+        self.message = "Search failed. " + error.localizedDescription
+      }
+    }
+  }
+
   var visible: [Paper] {
     let f = current
     let descendants = f.map { catalog.descendants(of: $0.id) } ?? []
-    let search = try? index?.matches(filter.query)
-    let smart = try? index?.matches(f?.rule?.query ?? "")
+    let tagKeys: Set<String>
+    if case .tag(let tag) = source { tagKeys = catalog.tagBranch(tag) } else { tagKeys = [] }
+    let search = hits.map { Set($0.keys) }
+    let smart = smartHits.map { Set($0.keys) }
     let result = papers.values.filter { p in
       guard p.trashed == (source == .trash), filter.includes(p, matching: search) else {
         return false
@@ -81,9 +154,16 @@ enum Panel: Identifiable {
         if let rule = f?.rule { return rule.includes(p, matching: smart) }
         return !p.collections.isDisjoint(with: descendants)
       case .favorites: return p.favorite
-      case .tag(let t): return p.tags.map(\.canonical).contains(t.canonical)
+      case .tag: return p.tags.contains { tagKeys.contains($0.canonical) }
       case .recent: return p.opened != nil
       default: return true
+      }
+    }
+    if let ranked = searchHits, source != .mostCited && source != .recent && source != .added {
+      return result.sorted {
+        let a = ranked[$0.id]?.score ?? 0
+        let b = ranked[$1.id]?.score ?? 0
+        return a == b ? $0.added > $1.added : a > b
       }
     }
     if source == .mostCited {
@@ -116,42 +196,101 @@ enum Panel: Identifiable {
     }
   }
   func open(_ url: URL) {
-    do {
-      let lib = try Library(url)
-      let json = try lib.read(lib.settings)
-      let settings = try json.map { try JSONDecoder().decode(Catalog.self, from: $0) } ?? Catalog()
-      let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      let db = try SearchIndex(
-        url: base.appendingPathComponent(
-          "PaperTree/" + digest(Data(lib.root.path.utf8)) + ".sqlite"))
-      countTask?.cancel()
-      countTask = nil
-      updatingCounts = false
-      citationNotice = ""
-      citations = [:]
-      citationCache = CitationCache(
-        folder: base.appendingPathComponent(
-          "PaperTree/Citations/" + digest(Data(lib.root.path.utf8))))
-      queueTask?.cancel()
-      queueTask = nil
-      pending = []
-      indexing = false
-      index = db
-      catalogData = json
-      catalog = settings
-      library = lib
-      metadata = [:]
-      papers = [:]
-      papersWithNotes = []
-      marks = [:]
-      stamps = [:]
-      selection = []
-      source = .all
-      filter = Filter()
-      UserDefaults.standard.set(lib.root.path, forKey: "libraryRoot")
-      refresh()
-    } catch { message = error.localizedDescription }
+    guard !transferring else { return }
+    do { try activate(url) } catch { message = error.localizedDescription }
   }
+
+  private func activate(_ url: URL) throws {
+    let lib = try Library(url)
+    let json = try lib.read(lib.settings)
+    let settings = try json.map { try JSONDecoder().decode(Catalog.self, from: $0) } ?? Catalog()
+    let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    let dbURL = base.appendingPathComponent(
+      "PaperTree/" + digest(Data(lib.root.path.utf8)) + ".sqlite")
+    let db = try SearchIndex(url: dbURL)
+    let newReader = try SearchReader(url: dbURL)
+    searchTask?.cancel()
+    reader = newReader
+    countTask?.cancel()
+    countTask = nil
+    updatingCounts = false
+    citationNotice = ""
+    citations = [:]
+    citationCache = CitationCache(
+      folder: base.appendingPathComponent(
+        "PaperTree/Citations/" + digest(Data(lib.root.path.utf8))))
+    queueTask?.cancel()
+    queueTask = nil
+    pending = []
+    indexing = false
+    index = db
+    catalogData = json
+    catalog = settings
+    library = lib
+    metadata = [:]
+    papers = [:]
+    papersWithNotes = []
+    marks = [:]
+    stamps = [:]
+    selection = []
+    source = .all
+    filter = Filter()
+    UserDefaults.standard.set(lib.root.path, forKey: "libraryRoot")
+    refresh()
+  }
+
+  enum Transfer { case move, backup }
+
+  func transfer(_ operation: Transfer, to destination: URL) async throws {
+    guard let lib = library, progress.isEmpty else {
+      throw Issue("Wait for the current operation to finish.")
+    }
+    guard !pendingNotes.contains(where: { $0.root == lib.root }) else {
+      throw Issue("Save your pending note changes before continuing.")
+    }
+    transferring = true
+    progress =
+      operation == .move ? "Copying and verifying library…" : "Creating and verifying backup…"
+    defer {
+      progress = ""
+      transferring = false
+    }
+    switch operation {
+    case .backup:
+      try await Task.detached(priority: .userInitiated) {
+        try lib.backupZIP(to: destination)
+      }.value
+    case .move:
+      let move = try await Task.detached(priority: .userInitiated) {
+        try lib.prepareMove(to: destination)
+      }.value
+      guard library === lib else {
+        throw Issue("The active library changed. Both copies were kept.")
+      }
+      do {
+        try activate(destination)
+      } catch {
+        throw Issue(
+          "Could not open the copy. Your original library remains active. "
+            + error.localizedDescription)
+      }
+      guard let opened = library, lastWarning.isEmpty else {
+        throw Issue(
+          "The new library opened with warnings. The original was kept at " + lib.root.path)
+      }
+      progress = "Finishing move…"
+      do {
+        try await Task.detached(priority: .userInitiated) {
+          try move.trashOriginal(afterOpening: opened)
+        }.value
+      } catch {
+        throw Issue(
+          "The new library is active. The original remains at " + lib.root.path + ". "
+            + error.localizedDescription)
+      }
+    }
+  }
+
   func refresh(force: Bool = false) {
     guard let lib = library, let index else { return }
     var warnings = [String]()
@@ -193,12 +332,14 @@ enum Panel: Identifiable {
             let cache = try index.cached(id)
             let current = pdf > 0 && cache?.0 == String(pdf)
             marks[id] = current ? cache?.1 : nil
+            if !current, let cache, !cache.0.isEmpty { try index.clearPDF(id) }
             if pdf > 0 && (!current || force) { pending.insert(id) }
           }
           stamps[id] = [m, n, pdf]
           if old[1] != n { refreshID += 1 }
         } catch { warnings.append(error.localizedDescription) }
       }
+      requestSearch(indexChanged: true)
       processPDFs()
     } catch { warnings.append(error.localizedDescription) }
     let warning = warnings.prefix(3).joined(separator: "\n")
@@ -236,6 +377,7 @@ enum Panel: Identifiable {
           }
           try index?.indexPDF(id, stamp: String(stamp), body: data.0, marks: data.1)
           marks[id] = data.1
+          if pending.count.isMultiple(of: 10) { requestSearch(indexChanged: true) }
         } catch {
           if Task.isCancelled { return }
           message = error.localizedDescription
@@ -243,10 +385,11 @@ enum Panel: Identifiable {
       }
       indexing = false
       queueTask = nil
+      requestSearch(indexChanged: true)
     }
   }
   @discardableResult func save(_ p: Paper) -> Bool {
-    guard let lib = library else { return false }
+    guard !transferring, let lib = library else { return false }
     do {
       metadata[p.id] = try lib.write(p, to: lib.record(p.id), expected: metadata[p.id])
       if papers[p.id]?.citationFingerprint != p.citationFingerprint {
@@ -254,6 +397,7 @@ enum Panel: Identifiable {
       }
       papers[p.id] = p
       try reindex(p)
+      requestSearch(indexChanged: true)
       return true
     } catch {
       message = error.localizedDescription
@@ -290,6 +434,20 @@ enum Panel: Identifiable {
     }
   }
 
+  func moveTag(_ name: String, under parent: String?, undoManager: UndoManager?) {
+    guard let library, catalog.canMoveTag(name, under: parent) else { return }
+    let available = tags
+    guard available.contains(name), parent.map(available.contains) ?? true else { return }
+    let previous = catalog.parentTag(of: name)
+    guard configure({ $0.placeTag(name, under: parent) }) else { return }
+    undoManager?.registerUndo(withTarget: self) { [weak undoManager, weak library] store in
+      guard let library, store.library === library, store.catalog.parentTag(of: name) == parent
+      else { return }
+      store.moveTag(name, under: previous, undoManager: undoManager)
+    }
+    undoManager?.setActionName("Move Tag “\(name)”")
+  }
+
   func applyTagChange(_ change: TagChange) throws {
     guard let library, progress.isEmpty else { throw Issue("Wait for the import to finish.") }
     do {
@@ -309,19 +467,22 @@ enum Panel: Identifiable {
     }
     selection.formIntersection(Set(visible.map(\.id)))
   }
-  func configure(_ change: (inout Catalog) -> Void) {
-    guard let lib = library else { return }
+  @discardableResult func configure(_ change: (inout Catalog) -> Void) -> Bool {
+    guard !transferring, let lib = library else { return false }
     var copy = catalog
     change(&copy)
     do {
       catalogData = try lib.write(copy, to: lib.settings, expected: catalogData)
       catalog = copy
+      return true
     } catch {
       message = error.localizedDescription
       refresh()
+      return false
     }
   }
   func chooseLibrary() {
+    guard progress.isEmpty else { return }
     let picker = NSOpenPanel()
     picker.canChooseDirectories = true
     picker.canChooseFiles = false
@@ -372,13 +533,18 @@ enum Panel: Identifiable {
     panel.allowsMultipleSelection = attach == nil
     if panel.runModal() == .OK { load(panel.urls, attach: attach) }
   }
-  func load(_ urls: [URL], attach: UUID? = nil) {
+  func load(
+    _ urls: [URL], attach: UUID? = nil,
+    review: @escaping @MainActor (ImportReview) -> ImportReview.Choice = { $0.ask() }
+  ) {
     guard progress.isEmpty, let lib = library else { return }
     let folder = current?.rule == nil ? current?.id : nil
+    let collection = folder == nil ? nil : current?.name
     progress = "Preparing import…"
     Task {
       var errors = [String]()
       var added = Set<UUID>()
+      var skipDuplicates = false
       for (i, url) in urls.enumerated() {
         progress = "Importing \(i+1) of \(urls.count)"
         do {
@@ -391,7 +557,8 @@ enum Panel: Identifiable {
             return BibTeX.parse(try String(contentsOf: url, encoding: .utf8))
           }.value
           if entries.isEmpty { throw Issue("No valid entries in " + url.lastPathComponent) }
-          for var p in entries {
+          for (entryIndex, entry) in entries.enumerated() {
+            var p = entry
             if attach == nil, isPDF, catalog.lookup, !p.doi.isEmpty || !p.arxiv.isEmpty {
               var lookup = p
               if !lookup.arxiv.isEmpty { lookup.doi = "" }
@@ -402,28 +569,78 @@ enum Panel: Identifiable {
               progress = ""
               return
             }
-            let existing = papers.values.first(where: { p.duplicates($0) })
             if let attach {
               guard var target = papers[attach], target.file.isEmpty else {
                 throw Issue("The selected record has changed. Select it again.")
               }
-              if let existing, existing.id != attach {
-                throw Issue("Duplicate of " + existing.title)
+              if let other = papers.values.first(where: { $0.id != attach && p.duplicates($0) }) {
+                throw Issue("Duplicate of " + other.title)
               }
               target.hash = p.hash
               p = target
-            } else if let existing {
-              if isPDF && existing.file.isEmpty && !existing.trashed {
-                var target = existing
-                target.hash = p.hash
-                p = target
+            } else if let match = ImportMatch.find(in: papers, incoming: p) {
+              let existing = match.existing
+              if isPDF && existing.file.isEmpty && !existing.trashed && match.reason != .title {
+                // A known metadata-only record has no file to overwrite.
+                p = existing
+                p.hash = entry.hash
               } else {
-                if let folder, !existing.trashed {
-                  update([existing.id]) { $0.collections.insert(folder) }
+                if skipDuplicates { continue }
+                let expected = metadata[existing.id]
+                let stamp = lib.pdf(existing).map(lib.stamp) ?? 0
+                let prompt = ImportReview(
+                  match: match, incoming: p, url: url, isPDF: isPDF,
+                  hasMore: i + 1 < urls.count || entryIndex + 1 < entries.count,
+                  collection: folder.map { existing.collections.contains($0) } == true
+                    ? nil : collection)
+                let choice = review(prompt)
+                guard library === lib, papers[existing.id] == existing, let expected,
+                  expected == metadata[existing.id]
+                else {
+                  throw Issue("The library copy changed. Review it and import again.")
                 }
-                errors.append(
-                  "Already in \(existing.trashed ? "Trash":"library"): " + existing.title)
-                continue
+                switch choice {
+                case .skipRemaining:
+                  skipDuplicates = true
+                  continue
+                case .keep:
+                  if let folder, !existing.trashed, !existing.collections.contains(folder) {
+                    update([existing.id]) { $0.collections.insert(folder) }
+                  }
+                  continue
+                case .separate:
+                  break
+                case .replace(let updateDetails):
+                  let target = match.replacement(
+                    from: p, updateDetails: updateDetails, folder: folder)
+                  if isPDF && !existing.file.isEmpty {
+                    let incomingHash = p.hash
+                    let (updated, data) = try await Task.detached(priority: .userInitiated) {
+                      try lib.replacePDF(
+                        from: url, hash: incomingHash, for: target, expected: expected,
+                        originalStamp: stamp)
+                    }.value
+                    guard library === lib else {
+                      progress = ""
+                      return
+                    }
+                    metadata[updated.id] = data
+                    if existing.citationFingerprint != updated.citationFingerprint {
+                      citations[updated.id] = citationCache?.load(for: updated)
+                    }
+                    papers[updated.id] = updated
+                    // Force fresh PDF text and annotation data even on volumes
+                    // whose modification timestamps have low precision.
+                    stamps[updated.id] = nil
+                    marks[updated.id] = nil
+                    pending.insert(updated.id)
+                    added.insert(updated.id)
+                    try index?.clearPDF(updated.id)
+                    continue
+                  }
+                  p = target
+                  if isPDF { p.hash = entry.hash }
+                }
               }
             }
             if let folder { p.collections.insert(folder) }

@@ -1,48 +1,56 @@
-[**Download PaperTree 1.2.0**](https://github.com/x7qiu/PaperTree/releases/download/v1.2.0/PaperTree-1.2.0-macOS-arm64.zip) · Apple Silicon · macOS 14+
+[**Download PaperTree 1.3.0**](https://github.com/x7qiu/PaperTree/releases/download/v1.3.0/PaperTree-1.3.0-macOS-arm64.zip) · Apple Silicon · macOS 14+
 
-### A warmer library
+### Write live Markdown notes
 
-Light mode now uses sage, ivory and forest green. The toolbar adapts when you open Paper Details.
+Press **⌘N** on a paper. Edit equations, check off tasks and paste screenshots. Switch to **Source** to see the Markdown.
 
-![PaperTree 1.2 in light mode with its new toolbar, paper list and details panel](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.2.0/docs/screenshots/library.png)
+<img src="https://raw.githubusercontent.com/x7qiu/PaperTree/v1.3.0/docs/screenshots/notes.png" width="620" alt="Live Markdown note with LaTeX, a checklist, a paper link and highlighted Python">
 
-### Follow the citations
+Notes stay in `notes.md`. **History** restores earlier drafts. [Editor shortcuts](https://github.com/x7qiu/PaperTree/blob/v1.3.0/docs/Guide.md#write-notes)
 
-Open **References** or **Cited by**. Find papers already in your library. Reopen loaded pages offline.
+### Find the right paper
 
-![Citation browser showing OpenAlex references and local matches](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.2.0/docs/screenshots/citations.png)
+Choose a search scope. Use quotes for a phrase. Try `author:Chen year:2026`.
 
-Use **Refresh Citations** for library counts. Use **Refresh** inside a paper for its lists.
+![Search results with matches in titles, abstracts, notes and PDF pages](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.3.0/docs/screenshots/search.png)
 
-### See the most cited papers
+### Organize tags into branches
 
-Sort by **Citations**. A trophy marks the leader. Notes and highlights now sit beside each title.
+Drag a tag onto its parent. Drag left to move it back out. Scroll while dragging. Press **⌘Z** to undo.
 
-![Most Cited with note and highlight icons beside paper titles](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.2.0/docs/screenshots/ranking.png)
+![PaperTree library with a color-coded tag tree, paper details and citations](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.3.0/docs/screenshots/library.png)
 
-### Tag papers in either direction
+### Review imports and back up your library
 
-Drag a tag onto a paper or papers onto a tag. Click to filter. Press ⌘Z to undo.
+Compare duplicates before replacing a PDF. Earlier copies keep their highlights in History.
 
-![Manage Tags with searchable tags and a two-paper selection](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.2.0/docs/screenshots/tags.png)
+**Library Settings** now checks for missing files, moves libraries and creates verified ZIP backups.
 
-Press **⌘T** for the full list. Tags sort alphabetically. Widen the column to reveal more.
+<img src="https://raw.githubusercontent.com/x7qiu/PaperTree/v1.3.0/docs/screenshots/storage.png" width="570" alt="Library statistics and controls for moving and backing up a library">
 
-*Sample papers and citation counts shown.*
+### Choose Light, Dark or System
 
-### Install
+Use **View → Appearance**. Your choice applies across libraries on this Mac.
 
-Unzip the download. Move PaperTree to Applications. The app is ad-hoc signed and not notarized. macOS may block it.
+<img src="https://raw.githubusercontent.com/x7qiu/PaperTree/v1.3.0/docs/screenshots/appearance.png" width="464" alt="Appearance settings with three previews">
 
-[Upgrading from 1.0](https://github.com/x7qiu/PaperTree/blob/v1.2.0/docs/Guide.md#notes-and-highlights-at-a-glance) · [Citation data and privacy](https://github.com/x7qiu/PaperTree/blob/v1.2.0/docs/Guide.md#explore-citations)
+*Screenshots use sample data.*
+
+### Install or upgrade
+
+Quit PaperTree. Unzip the download and move PaperTree to Applications. The app is ad-hoc signed and has not been notarized by Apple. [macOS may block it.](https://support.apple.com/en-us/102445)
+
+The PDF search index rebuilds automatically on first launch. Full-text results and highlights appear as indexing finishes. Update all Macs that edit a shared library before using nested tags or saved search scopes.
+
+[Backup and migration guide](https://github.com/x7qiu/PaperTree/blob/v1.3.0/docs/Guide.md#manage-and-migrate-your-library) · [Full changelog](https://github.com/x7qiu/PaperTree/compare/v1.2.0...v1.3.0)
 
 <details>
 <summary>Verify the download</summary>
 
-Download both assets into one folder. Run this command there.
+Download the ZIP and checksum into one folder. Run this command there.
 
 ```sh
-shasum -a 256 -c PaperTree-1.2.0-macOS-arm64.zip.sha256
+shasum -a 256 -c PaperTree-1.3.0-macOS-arm64.zip.sha256
 ```
 
 </details>

@@ -96,7 +96,11 @@ package final class Library {
     return items.filter { $0.pathExtension == url.pathExtension }.sorted { stamp($0) > stamp($1) }
   }
   package func stamp(_ url: URL) -> Double {
-    (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?
+    // URLs can cache resource values across an atomic replacement.
+    var fresh = url
+    fresh.removeCachedResourceValue(forKey: .contentModificationDateKey)
+    return
+      (try? fresh.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?
       .timeIntervalSince1970) ?? 0
   }
 }

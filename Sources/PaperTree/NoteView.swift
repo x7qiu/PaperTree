@@ -1,6 +1,5 @@
 import PaperTreeCore
 import SwiftUI
-import WebKit
 
 struct NoteView: View {
   let key: NoteKey
@@ -10,21 +9,33 @@ struct NoteView: View {
   @ViewState private var lib: Library?
   @ViewState private var text = ""
   @ViewState private var baseline: Data?
-  @ViewState private var mode = 0
+  @StateObject private var editor = NoteEditorSession()
+  @ViewState private var source = false
+  @ViewState private var version = 0
   @ViewState private var conflict = ""
   @ViewState private var pending: Task<Void, Never>?
   @ViewState private var dirty = false
-  @ViewState private var versions = [URL]()
-  @ViewState private var history = false
+  private struct History: Identifiable {
+    let id = UUID()
+    let versions: [URL]
+  }
+  @ViewState private var history: History?
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 12) {
-        Picker("View", selection: $mode) {
-          Text("Write").tag(0)
-          Text("Split").tag(1)
-          Text("Preview").tag(2)
+        if editor.failed {
+          Text("Source").font(.headline)
+        } else {
+          Picker("View", selection: $source) {
+            Text("Live Editor").tag(false)
+            Text("Source").tag(true)
+          }.labelsHidden().pickerStyle(.segmented).frame(width: 164)
+          HStack(spacing: 4) {
+            formatButton("bold", icon: "bold", help: "Bold (⌘B)")
+            formatButton("italic", icon: "italic", help: "Italic (⌘I)")
+            formatButton("link", icon: "link", help: "Link (⌘K)")
+          }.disabled(!editor.ready)
         }
-        .labelsHidden().pickerStyle(.segmented).frame(width: 212)
         Spacer()
         Menu {
           Button("Insert Template") { insert(s.catalog.template) }
@@ -34,7 +45,7 @@ struct NoteView: View {
             if panel.runModal() == .OK, let url = panel.url, let image = NSImage(contentsOf: url),
               let markdown = addImage(image)
             {
-              insert(markdown)
+              insert(markdown, inline: true)
             }
           }
           let annotations = (s.marks[key.id] ?? []).filter { !$0.text.isEmpty }
@@ -53,18 +64,19 @@ struct NoteView: View {
             ) { p in
               Button(p.title) {
                 insert(
-                  "[\(p.title.replacingOccurrences(of:"]",with:"\\]"))](papertree://paper/\(p.id.uuidString))"
+                  "[\(p.title.replacingOccurrences(of:"]",with:"\\]"))](papertree://paper/\(p.id.uuidString))",
+                  inline: true
                 )
               }
             }
           }
         } label: {
           Label("Insert", systemImage: "plus")
-        }.fixedSize()
+        }.fixedSize().disabled(!editor.ready && !editor.failed)
         Button {
+          flush()
           if let lib {
-            versions = lib.versions(lib.notes(key.id))
-            history = true
+            history = History(versions: lib.versions(lib.notes(key.id)))
           }
         } label: {
           Label("History", systemImage: "clock.arrow.circlepath")
@@ -78,16 +90,19 @@ struct NoteView: View {
         }.padding()
       }
       Divider()
-      HSplitView {
-        if mode != 2 {
-          MarkdownEditor(text: Binding(get: { text }, set: edit), addImage: addImage)
-            .frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity)
-        }
-        if mode != 0, let lib {
-          Preview(text: text, folder: lib.directory(key.id)) { id in
-            if s.papers[id] != nil { openWindow(value: NoteKey(id: id, root: key.root)) }
-          }.frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity)
-        }
+      if editor.failed {
+        Text("The live editor couldn’t load. You can still edit the Markdown source.")
+          .font(.callout).foregroundStyle(Color.amber).padding(8)
+        MarkdownEditor(text: Binding(get: { text }, set: edit), addImage: addImage)
+      } else if let lib {
+        NoteEditor(
+          session: editor, text: text, version: version, source: source,
+          folder: lib.directory(key.id), edit: edit, flush: flush, addImage: addImage
+        ) { id in
+          if s.papers[id] != nil { openWindow(value: NoteKey(id: id, root: key.root)) }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        Spacer()
       }
       Divider()
       HStack {
@@ -98,7 +113,8 @@ struct NoteView: View {
           systemImage: conflict.isEmpty ? "checkmark.circle" : "exclamationmark.triangle")
       }.font(.caption).foregroundStyle(.secondary).padding(10)
     }
-    .frame(minWidth: 530, minHeight: 360)
+    .disabled(s.transferring)
+    .frame(minWidth: 550, minHeight: 360)
     .background(Color.paperPanel)
     .navigationTitle(s.papers[key.id]?.title ?? "PaperTree Notes")
     .onAppear {
@@ -116,36 +132,40 @@ struct NoteView: View {
       }
     }
     .onChange(of: s.refreshID) { _, _ in load() }
-    .onDisappear { flush() }
+    .onDisappear {
+      flush()
+      s.pendingNotes.remove(key)
+    }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) {
       _ in flush()
     }
     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
       flush()
     }
-    .sheet(isPresented: $history) {
+    .sheet(item: $history) { snapshot in
       VStack(alignment: .leading) {
         Text("Note history").font(.title2.bold())
         Text("Restoring a version keeps the current text in history.").foregroundStyle(.secondary)
-        List(versions, id: \.self) { url in
-          let value = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        List(snapshot.versions, id: \.self) { url in
+          let value = try? String(contentsOf: url, encoding: .utf8)
           HStack {
             VStack(alignment: .leading) {
               Text(Date(timeIntervalSince1970: lib?.stamp(url) ?? 0).formatted()).font(.headline)
-              Text(value.isEmpty ? "Empty note" : value).lineLimit(3)
+              Text(value.map { $0.isEmpty ? "Empty note" : $0 } ?? "Unavailable").lineLimit(3)
             }
             Spacer()
             Button("Restore") {
-              load(force: true)
+              guard let value else { return }
+              version += 1
               edit(value)
               flush()
-              history = false
-            }
+              history = nil
+            }.disabled(value == nil)
           }.padding(.vertical, 4)
         }.overlay {
-          if versions.isEmpty { Text("No earlier versions").foregroundStyle(.secondary) }
+          if snapshot.versions.isEmpty { Text("No earlier versions").foregroundStyle(.secondary) }
         }
-        Button("Close") { history = false }.keyboardShortcut(.cancelAction)
+        Button("Close") { history = nil }.keyboardShortcut(.cancelAction)
       }.frame(width: 480, height: 400).padding(20)
     }
   }
@@ -157,7 +177,9 @@ struct NoteView: View {
         pending?.cancel()
         baseline = data
         text = String(decoding: data ?? Data(), as: UTF8.self)
+        version += 1
         dirty = false
+        s.pendingNotes.remove(key)
         conflict = ""
       }
     } catch { conflict = error.localizedDescription }
@@ -165,13 +187,27 @@ struct NoteView: View {
   func edit(_ value: String) {
     text = value
     dirty = true
+    s.pendingNotes.insert(key)
     pending?.cancel()
     pending = Task {
       try? await Task.sleep(for: .milliseconds(650))
       if !Task.isCancelled { flush() }
     }
   }
-  func insert(_ value: String) { edit(text + (text.isEmpty ? "" : "\n\n") + value + "\n") }
+  func formatButton(_ command: String, icon: String, help: String) -> some View {
+    Button {
+      editor.command(command)
+    } label: {
+      Image(systemName: icon).frame(width: 21, height: 23).contentShape(Rectangle())
+    }.buttonStyle(.plain).foregroundStyle(Color.pine).help(help).accessibilityLabel(help)
+  }
+  func insert(_ value: String, inline: Bool = false) {
+    if editor.failed {
+      edit(text + (text.isEmpty ? "" : "\n\n") + value + "\n")
+    } else {
+      editor.command(inline ? "insert" : "block", text: value)
+    }
+  }
   func flush() {
     guard let lib, dirty else { return }
     pending?.cancel()
@@ -180,6 +216,7 @@ struct NoteView: View {
       try lib.save(data, to: lib.notes(key.id), expected: baseline)
       baseline = data
       dirty = false
+      s.pendingNotes.remove(key)
       conflict = ""
       if s.library === lib { s.refresh() }
     } catch { conflict = error.localizedDescription }
@@ -188,12 +225,8 @@ struct NoteView: View {
     guard let lib, let tiff = image.tiffRepresentation,
       let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
     else { return nil }
-    let relative = "Images/" + UUID().uuidString + ".png"
-    let path = lib.directory(key.id).appendingPathComponent(relative)
     do {
-      try FileManager.default.createDirectory(
-        at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try png.write(to: path, options: .atomic)
+      let relative = try NoteImage.save(png, in: lib.directory(key.id))
       return "![Image](\(relative))"
     } catch {
       conflict = error.localizedDescription
@@ -252,67 +285,8 @@ struct MarkdownEditor: NSViewRepresentable {
   func updateNSView(_ scroll: NSScrollView, context: Context) {
     guard let view = scroll.documentView as? PasteView else { return }
     context.coordinator.parent = self
+    view.isEditable = context.environment.isEnabled
     view.addImage = addImage
     if view.string != text { view.string = text }
-  }
-}
-struct Preview: NSViewRepresentable {
-  let text: String
-  let folder: URL
-  let follow: (UUID) -> Void
-  final class Delegate: NSObject, WKNavigationDelegate {
-    var parent: Preview
-    var ready = false
-    var last: String?
-    init(_ parent: Preview) { self.parent = parent }
-    @MainActor func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-      ready = true
-      render(webView)
-    }
-    @MainActor func webView(
-      _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
-    ) {
-      if action.navigationType == .linkActivated, let url = action.request.url {
-        if url.scheme == "papertree", let id = UUID(uuidString: url.lastPathComponent) {
-          parent.follow(id)
-        } else if ["https", "http"].contains(url.scheme ?? "") {
-          NSWorkspace.shared.open(url)
-        }
-        decisionHandler(.cancel)
-      } else {
-        decisionHandler(action.request.url?.isFileURL == true ? .allow : .cancel)
-      }
-    }
-    @MainActor func render(_ web: WKWebView) {
-      guard ready, last != parent.text else { return }
-      last = parent.text
-      var images = [String: String]()
-      let dir = parent.folder.appendingPathComponent("Images")
-      for file
-        in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil))
-        ?? [] where file.pathExtension == "png" && parent.text.contains(file.lastPathComponent)
-      {
-        if let data = try? Data(contentsOf: file) {
-          images["Images/" + file.lastPathComponent] =
-            "data:image/png;base64," + data.base64EncodedString()
-        }
-      }
-      web.callAsyncJavaScript(
-        "window.renderNote(text,images)", arguments: ["text": parent.text, "images": images],
-        in: nil, in: .page, completionHandler: nil)
-    }
-  }
-  func makeCoordinator() -> Delegate { Delegate(self) }
-  func makeNSView(context: Context) -> WKWebView {
-    let web = WKWebView()
-    web.navigationDelegate = context.coordinator
-    let dir = Bundle.main.resourceURL!.appendingPathComponent("Web")
-    web.loadFileURL(dir.appendingPathComponent("preview.html"), allowingReadAccessTo: dir)
-    return web
-  }
-  func updateNSView(_ web: WKWebView, context: Context) {
-    context.coordinator.parent = self
-    context.coordinator.render(web)
   }
 }

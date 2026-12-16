@@ -93,9 +93,121 @@ package struct TagAssignments {
   }
 }
 
+/// Only tags explicitly created or arranged in the sidebar need a node.
+/// Keys and parent links use the same canonical form as paper tags.
+package struct TagNode: Codable, Equatable {
+  package let name: String
+  package var parent: String?
+}
+
+/// Each visible tag has one stable identity, even when a move changes
+/// its indentation or turns a leaf into a parent.
+package struct TagRow: Identifiable, Equatable {
+  package let id: String
+  package let name: String
+  package let depth: Int
+  package let hasChildren: Bool
+}
+
 extension Catalog {
+  package func visibleTagRows(_ tags: [String], collapsed: Set<String>) -> [TagRow] {
+    let children = Dictionary(grouping: tags.alphabetizedTags) {
+      parentTag(of: $0)?.canonical ?? ""
+    }
+    var rows = [TagRow]()
+    func appendChildren(of parent: String, depth: Int) {
+      for name in children[parent] ?? [] {
+        let key = name.canonical
+        let branch = children[key] != nil
+        rows.append(TagRow(id: key, name: name, depth: depth, hasChildren: branch))
+        if branch && !collapsed.contains(key) { appendChildren(of: key, depth: depth + 1) }
+      }
+    }
+    appendChildren(of: "", depth: 0)
+    return rows
+  }
+
+  package func parentTag(of tag: String) -> String? {
+    guard let parent = tagNodes?[tag.canonical]?.parent else { return nil }
+    return tagNodes?[parent]?.name
+  }
+
+  package func tagBranch(_ tag: String) -> Set<String> {
+    var branch: Set<String> = [tag.canonical]
+    guard let nodes = tagNodes else { return branch }
+    var pending = Array(branch)
+    while let key = pending.popLast() {
+      for (child, node) in nodes where node.parent == key && branch.insert(child).inserted {
+        pending.append(child)
+      }
+    }
+    return branch
+  }
+
+  package func canMoveTag(_ tag: String, under parent: String?) -> Bool {
+    guard !tag.clean.isEmpty, parentTag(of: tag)?.canonical != parent?.canonical else {
+      return false
+    }
+    guard let parent else { return true }
+    return !parent.clean.isEmpty && !tagBranch(tag).contains(parent.canonical)
+  }
+
+  @discardableResult
+  package mutating func placeTag(_ tag: String, under parent: String?) -> Bool {
+    guard !tag.clean.isEmpty else { return false }
+    var nodes = tagNodes ?? [:]
+    if let parent {
+      guard !parent.clean.isEmpty, !tagBranch(tag).contains(parent.canonical) else { return false }
+      if nodes[parent.canonical] == nil {
+        nodes[parent.canonical] = TagNode(name: parent.clean, parent: nil)
+      }
+    }
+    nodes[tag.canonical] = TagNode(name: tag.clean, parent: parent?.canonical)
+    tagNodes = nodes
+    return true
+  }
+
   package func colorSlot(for tag: String) -> Int {
-    colors[tag.canonical] ?? Int(tag.utf8.reduce(UInt8(0), &+))
+    var current = tag
+    var seen = Set<String>()
+    while seen.insert(current.canonical).inserted {
+      if let slot = colors[current.canonical] { return slot }
+      guard let parent = parentTag(of: current) else { break }
+      current = parent
+    }
+    return Int(current.utf8.reduce(UInt8(0), &+))
+  }
+
+  // Keep children on rename. On deletion promote them one level. When merging
+  // into a descendant, first lift that destination out of the old branch.
+  fileprivate mutating func replaceTag(_ tag: String, with target: String?, merging: Bool) {
+    let old = tag.canonical
+    let new = target?.canonical
+    let oldColor = colors[old]
+    let destinationColor = target.map { colorSlot(for: $0) }
+    if !merging, let target {
+      colors[target.canonical] = oldColor ?? (parentTag(of: tag) == nil ? colorSlot(for: tag) : nil)
+    }
+    if old != new { colors[old] = nil }
+    guard var nodes = tagNodes, let original = nodes[old] else { return }
+    if let target {
+      let key = target.canonical
+      if !merging {
+        nodes[key] = TagNode(name: target, parent: original.parent)
+      } else if nodes[key] == nil {
+        nodes[key] = TagNode(name: target, parent: nil)
+      } else if tagBranch(tag).contains(key) {
+        nodes[key]?.parent = original.parent
+        colors[key] = destinationColor
+      }
+    }
+    if old != new {
+      nodes[old] = nil
+      for key in nodes.keys where nodes[key]?.parent == old {
+        nodes[key]?.parent = new ?? original.parent
+      }
+    }
+    tagNodes = nodes.isEmpty ? nil : nodes
   }
 }
 
@@ -118,6 +230,7 @@ package struct TagChange {
     let name = proposed?.clean
     let existing = name.flatMap { candidate -> String? in
       guard candidate.canonical != old else { return nil }
+      if let node = catalog.tagNodes?[candidate.canonical] { return node.name }
       return all.values.flatMap(\.tags).filter { $0.canonical == candidate.canonical }.sorted()
         .first
     }
@@ -130,13 +243,12 @@ package struct TagChange {
       paper.tags = Self.replace(in: paper.tags, old: old, new: target)
       updates[paper.id] = paper
     }
-    guard !updates.isEmpty else { throw Issue("This tag is no longer in the library.") }
+    guard !updates.isEmpty || catalog.tagNodes?[old] != nil else {
+      throw Issue("This tag is no longer in the library.")
+    }
     papers = updates
     var after = catalog
-    after.colors[old] = nil
-    if let target {
-      after.colors[target.canonical] = catalog.colorSlot(for: existing ?? tag)
-    }
+    after.replaceTag(tag, with: target, merging: merging)
     var affected = 0
     var unfiltered = 0
     for i in after.folders.indices {

@@ -3,56 +3,95 @@
 </p>
 <h1 align="center">PaperTree</h1>
 <p align="center">
-  Organize research papers on your Mac. Follow citations. Keep notes beside each PDF.<br>
+  Organize research papers on your Mac. Search inside PDFs. Write live Markdown notes.<br>
   <a href="https://github.com/x7qiu/PaperTree/releases/latest"><strong>Download for Apple Silicon</strong></a> ·
   <a href="docs/Guide.md">User guide</a> ·
   <a href="#development">Build from source</a>
 </p>
 
-![PaperTree’s sage sidebar, ivory paper list, citation counts and selected paper details](docs/screenshots/library.png)
+![PaperTree library with nested tags, citation counts, notes, highlights and the selected paper’s abstract](docs/screenshots/library.png)
 
-Drop in PDFs or BibTeX. Add a paper to several collections. Keep one PDF.
+Drop in PDFs or BibTeX. Add one paper to several collections. Double-click to read and highlight it in your PDF viewer.
 
-## Follow citations in both directions
+## Write in live Markdown
 
-**References** shows what a paper cites. **Cited by** shows who cited it. Click **In Library** to open a local match.
-
-![OpenAlex references in dark mode with local matches and citation counts](docs/screenshots/citations.png)
-
-Click **Refresh Citations** to update library counts. **Most Cited** ranks matched papers. A dash means unknown.
-
-![Papers ranked by citation count, with a trophy for the leader and icons beside the titles](docs/screenshots/ranking.png)
-
-Lookups are manual. Loaded lists work offline. [How matching and refresh work](docs/Guide.md#explore-citations)
-
-## Drag a tag or a paper
-
-Drag a sidebar tag onto a paper. Or drag papers onto a tag. Click the tag to filter. Press ⌘Z to undo a drop.
-
-![Manage Tags showing all available tags and partial assignments across two papers](docs/screenshots/tags.png)
-
-Press **⌘T** to manage tags in bulk. A fraction shows partial assignments. Widen the Tags column to see more.
-
-## Read and annotate
-
-Double-click a paper to open your PDF reader. Green notes and amber highlights appear beside the title.
+Select a paper and press **⌘N**. Click an equation to edit its LaTeX. Check off tasks as you read.
 
 <table>
 <tr>
-<td width="47%" valign="top">
-<p><strong>Select a paper.</strong> Read its abstract. Copy BibTeX.</p>
-<img src="docs/screenshots/details.png" alt="The paper inspector with references, an extracted abstract and citation tools">
+<td width="50%" valign="top">
+<strong>Live Editor</strong><br>
+<img src="docs/screenshots/notes.png" alt="Live note with a typeset equation, a reading checklist, a linked paper and highlighted Python code">
 </td>
-<td width="53%" valign="top">
-<p><strong>Open My Notes.</strong> Write in Markdown.</p>
-<img src="docs/screenshots/notes.png" alt="A separate Markdown notes window with a follow-up checklist">
-<p><strong>Save a search.</strong> Smart Collections update automatically.</p>
-<img src="docs/screenshots/filters.png" alt="Filtering papers by tag, venue and year">
+<td width="50%" valign="top">
+<strong>Source</strong><br>
+<img src="docs/screenshots/source.png" alt="The same note in dark mode showing the underlying Markdown and LaTeX">
 </td>
 </tr>
 </table>
 
-*Screenshots use sample papers and illustrative citation counts.*
+Paste screenshots. ⌘-click a paper link to open its notes. Switch modes without losing undo history.
+
+Notes autosave as <code>notes.md</code>. Restore earlier versions from **History**. [Editing shortcuts](docs/Guide.md#write-notes)
+
+## See why a paper matched
+
+Press **⌘F**. Try `title:"winter canopy"` or `author:Chen year:2026`. Choose a search scope beside the magnifying glass.
+
+![Search for canopy ranked by title, abstract, notes and PDF text, with excerpts and a page number](docs/screenshots/search.png)
+
+Title matches come first. PDF matches show page numbers. Save a filter as a Smart Collection. [Search guide](docs/Guide.md#search-papers-and-notes)
+
+## Build a tag tree
+
+Drag one tag onto another to nest it. Drag left to move it back to the top level. Click a parent to include its subtags.
+
+<table>
+<tr>
+<td width="28%" valign="top"><img src="docs/screenshots/hierarchy.png" alt="Color-coded sidebar tags grouped under Climate, Habitats and Methods"></td>
+<td width="72%" valign="top">
+<img src="docs/screenshots/tags.png" alt="Manage Tags showing shared and partially assigned tags across two papers">
+<p>Drag tags onto papers or papers onto tags. Press <strong>⌘T</strong> to edit a selection. A fraction shows how many papers already have a tag.</p>
+</td>
+</tr>
+</table>
+
+## Follow citations in both directions
+
+**References** shows what a paper cites. **Cited by** shows who cited it. Choose **In Library** to open a local match.
+
+<p align="center"><img src="docs/screenshots/citations.png" width="705" alt="OpenAlex references in dark mode with matching papers in the library"></p>
+
+Click **Refresh Citations** for updated counts. **Most Cited** ranks your papers. A trophy marks the leader.
+
+![Papers ranked by citation count with notes and highlight indicators](docs/screenshots/ranking.png)
+
+OpenAlex lookups are manual. Loaded lists work offline. [Citation data and privacy](docs/Guide.md#explore-citations)
+
+## Keep your library portable
+
+<table>
+<tr>
+<td width="42%" valign="top">
+<p><strong>Review duplicates.</strong> Keep the current copy or replace its PDF. The previous PDF keeps its highlights in History.</p>
+<img src="docs/screenshots/duplicate.png" alt="Comparison of an existing paper and an incoming revision">
+</td>
+<td width="58%" valign="top">
+<p><strong>Open Library Settings.</strong> Check for missing files. Move your library or save a ZIP backup.</p>
+<img src="docs/screenshots/storage.png" alt="Library controls and statistics for paper counts, disk usage, missing PDFs and broken records">
+</td>
+</tr>
+</table>
+
+Moving to another Mac? Unzip the backup. Choose **File → Choose Library…** and select the extracted folder. [Migration and sync](docs/Guide.md#manage-and-migrate-your-library)
+
+## Choose your appearance
+
+Use **View → Appearance** to follow macOS or choose Light or Dark. Your choice stays on this Mac.
+
+<p align="center"><img src="docs/screenshots/appearance.png" width="464" alt="PaperTree appearance settings with System, Light and Dark previews"></p>
+
+*Screenshots use sample papers, notes and illustrative citation counts.*
 
 ## Install
 
@@ -60,11 +99,11 @@ Requires macOS 14+ on Apple Silicon. Unzip the [latest release](https://github.c
 
 The app is ad-hoc signed. Apple has not notarized it. [macOS may block it.](https://support.apple.com/en-us/102445)
 
-[Upgrading from 1.0](docs/Guide.md#notes-and-highlights-at-a-glance) · [Privacy and sync](docs/Guide.md#data-privacy-and-google-drive)
+Upgrading? Allow the local PDF index to rebuild once. [Library and backup guide](docs/Guide.md#manage-and-migrate-your-library)
 
 ## Development
 
-Use Swift 6+ and the macOS SDK.
+Use Swift 6+ and the macOS SDK. The offline editor is bundled.
 
 ```sh
 Scripts/swiftpm.sh test
@@ -72,4 +111,4 @@ Scripts/build.sh
 open dist/PaperTree.app
 ```
 
-[Release instructions](docs/Guide.md#releases) · [MIT license](LICENSE) · [Third-party notices](Resources/Web/)
+[Rebuild the editor](docs/Guide.md#development) · [Release instructions](docs/Guide.md#releases) · [MIT license](LICENSE) · [Third-party notices](Resources/Web/)

@@ -2,7 +2,7 @@ import PaperTreeCore
 import SwiftUI
 
 extension Color {
-  // Warm light surfaces follow system appearance. Leave dark surfaces native.
+  // Resolve against the effective appearance of each PaperTree window.
   private static func adaptive(_ hex: Int, dark: NSColor) -> Color {
     let light = NSColor(
       srgbRed: CGFloat((hex >> 16) & 255) / 255,
@@ -62,6 +62,7 @@ struct NoteKey: Codable, Hashable {
 
 @main struct PaperTreeApp: App {
   @StateObject private var store = Store()
+  @AppStorage("appearance") private var appearance: AppAppearance = .system
   @Environment(\.openWindow) private var openWindow
   var body: some Scene {
     Window("PaperTree", id: "main") {
@@ -71,23 +72,35 @@ struct NoteKey: Codable, Hashable {
     }
     .windowToolbarStyle(.unifiedCompact)
     .defaultSize(width: 1240, height: 770)
+    .onChange(of: appearance, initial: true) { _, value in
+      NSApplication.shared.appearance = value.override
+    }
     .commands {
       CommandGroup(replacing: .newItem) {
         Button("Import PDFs or BibTeX…") { store.browse() }.keyboardShortcut("i")
           .disabled(!store.progress.isEmpty)
-        Button("New Collection…") { store.panel = .folder(Folder("")) }.keyboardShortcut(
-          "n", modifiers: [.command, .shift])
+        Button("New Collection…") { store.panel = .folder(Folder("")) }.disabled(store.transferring)
+          .keyboardShortcut(
+            "n", modifiers: [.command, .shift])
         Divider()
         Button("Choose Library…") { store.chooseLibrary() }.disabled(!store.progress.isEmpty)
-        Button("Export Selected as BibTeX…") { store.export() }.disabled(store.selection.isEmpty)
+        Button("Library Settings…") { store.panel = .preferences }.disabled(store.transferring)
+        Button("Export Selected as BibTeX…") { store.export() }.disabled(
+          store.transferring || store.selection.isEmpty)
         Button(store.updatingCounts ? "Stop Citation Refresh" : "Refresh Citations") {
           if store.updatingCounts { store.cancelCounts() } else { store.refreshCounts() }
         }.disabled(!store.updatingCounts && store.activePapers.isEmpty)
         Button("Refresh Library and PDF Index") { store.refresh(force: true) }.keyboardShortcut(
           "r", modifiers: [.command, .shift])
       }
-      CommandGroup(replacing: .appSettings) {
-        Button("Library Settings…") { store.panel = .preferences }.keyboardShortcut(",")
+      CommandGroup(after: .toolbar) {
+        Menu("Appearance") {
+          Picker("Appearance", selection: $appearance) {
+            ForEach(AppAppearance.allCases, id: \.self) { mode in
+              Text(mode.label).tag(mode)
+            }
+          }.pickerStyle(.inline)
+        }
       }
       CommandMenu("Paper") {
         Button("Open PDF") { if let p = store.selected.first { store.openPDF(p) } }
@@ -99,18 +112,53 @@ struct NoteKey: Codable, Hashable {
         }.keyboardShortcut("n").disabled(store.selected.count != 1)
         Button("References and Citations…") {
           if let id = store.selection.first { store.panel = .citations(id, .references) }
-        }.keyboardShortcut("r", modifiers: [.command, .option]).disabled(store.selection.count != 1)
+        }.keyboardShortcut("r", modifiers: [.command, .option]).disabled(
+          store.transferring || store.selection.count != 1)
         Button("Manage Tags…") { store.panel = .tags }.keyboardShortcut("t").disabled(
           store.selection.isEmpty)
         Button("Copy BibTeX") {
           store.copy(store.selected.map(BibTeX.export).joined(separator: "\n"))
-        }.keyboardShortcut("c", modifiers: [.shift, .command]).disabled(store.selection.isEmpty)
+        }.keyboardShortcut("c", modifiers: [.shift, .command]).disabled(
+          store.transferring || store.selection.isEmpty)
       }
       SidebarCommands()
+    }
+    Settings {
+      AppearancePreferences(selection: $appearance).tint(.pine)
     }
     WindowGroup("Notes", for: NoteKey.self) { $key in
       if let key { NoteView(key: key).environmentObject(store).tint(.pine) }
     }.defaultSize(width: 680, height: 740)
+  }
+}
+
+private struct SearchScopeMenu: View {
+  @Binding var scope: SearchScope
+  let compact: Bool
+  var body: some View {
+    Menu {
+      Picker("Search in", selection: $scope) {
+        ForEach(SearchScope.allCases, id: \.self) { item in
+          Text(item.rawValue).tag(item)
+        }
+      }.pickerStyle(.inline)
+      Divider()
+      Text("Try “packet processing” or author:Smith")
+    } label: {
+      if compact {
+        Image(systemName: "magnifyingglass")
+      } else {
+        Label(scope.rawValue, systemImage: "magnifyingglass")
+      }
+    }
+    .menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize()
+    .font(.callout.weight(.medium))
+    .padding(.horizontal, 4).padding(.vertical, 2)
+    .background(
+      Color.pine.opacity(scope == .everything ? 0 : 0.11), in: RoundedRectangle(cornerRadius: 5)
+    )
+    .accessibilityLabel("Search in " + scope.rawValue)
+    .help("Search in " + scope.rawValue)
   }
 }
 
@@ -119,6 +167,7 @@ struct LibraryView: View {
   @ViewState private var filters = false
   @ViewState private var targeted = false
   @ViewState private var showDetails = true
+  @ViewState private var tagDropZone = SidebarDropZone()
   @FocusState private var searching: Bool
 
   private var libraryHeader: some View {
@@ -139,11 +188,18 @@ struct LibraryView: View {
         }
         HStack(spacing: 9) {
           HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Color.pine)
+            SearchScopeMenu(scope: $s.filter.scope, compact: width.size.width < 600)
+            Divider().frame(height: 16)
             TextField(
-              width.size.width < 445 ? "Search" : "Search papers and notes", text: $s.filter.query
+              s.filter.scope == .everything
+                ? (width.size.width < 445 ? "Search" : "Search papers and notes")
+                : "Search " + s.filter.scope.rawValue.lowercased(), text: $s.filter.query
             )
-            .textFieldStyle(.plain).focused($searching)
+            .textFieldStyle(.plain).foregroundStyle(Color.forestInk).focused($searching)
+            .help(
+              "Use quotes for a phrase or narrow a term with title:, author:, tag:, year: or venue:."
+            )
+            if s.searching { ProgressView().controlSize(.mini) }
             if !s.filter.query.isEmpty {
               Button {
                 s.filter.query = ""
@@ -211,7 +267,7 @@ struct LibraryView: View {
 
   var body: some View {
     NavigationSplitView {
-      Sidebar().navigationSplitViewColumnWidth(min: 170, ideal: 205, max: 320)
+      Sidebar(dropZone: tagDropZone).navigationSplitViewColumnWidth(min: 170, ideal: 205, max: 320)
     } detail: {
       VStack(spacing: 0) {
         libraryHeader
@@ -263,22 +319,23 @@ struct LibraryView: View {
             min: 285, ideal: 360, max: 520)
         }
     }
-    .background(LibraryTagDrag(store: s))
+    .background(LibraryTagDrag(store: s, dropZone: tagDropZone))
     .navigationTitle("PaperTree")
     .background(Button("") { searching = true }.keyboardShortcut("f").hidden())
     .onChange(of: s.selection) { _, ids in
       if ids.count == 1 { showDetails = true }
     }
-    .onChange(of: s.source) { previous, _ in
-      // A global rename or removal follows the tag while keeping other filters.
-      if case .tag(let name) = previous, !s.tags.contains(name) {
-        s.selection.formIntersection(Set(s.visible.map(\.id)))
-        return
-      }
-      s.filter = Filter()
-      s.selection.formIntersection(Set(s.visible.map(\.id)))
+    .onChange(of: s.source) { _, _ in
+      if !s.selection.isEmpty { s.selection.formIntersection(Set(s.visible.map(\.id))) }
     }
-    .onChange(of: s.filter) { _, _ in s.selection.formIntersection(Set(s.visible.map(\.id))) }
+    .onChange(of: s.filter) { _, _ in
+      if !s.searching && !s.selection.isEmpty {
+        s.selection.formIntersection(Set(s.visible.map(\.id)))
+      }
+    }
+    .onChange(of: s.catalog.tagNodes) { _, _ in
+      if case .tag = s.source { s.selection.formIntersection(Set(s.visible.map(\.id))) }
+    }
     .onChange(of: s.papers) { _, _ in
       if !s.selection.isEmpty { s.selection.formIntersection(Set(s.visible.map(\.id))) }
     }
@@ -288,6 +345,7 @@ struct LibraryView: View {
       case .folder(let f): FolderEditor(original: f)
       case .tags: TagEditor()
       case .libraryTag(let tag, let deleting): LibraryTagEditor(tag: tag, deleting: deleting)
+      case .arrangeTag(let name, let parent): TagPlacement(name: name, parent: parent)
       case .preferences: Preferences()
       case .citations(let id, let direction): CitationBrowser(id: id, direction: direction)
       }
@@ -310,6 +368,7 @@ struct LibraryView: View {
 }
 
 struct Sidebar: View {
+  let dropZone: SidebarDropZone
   @EnvironmentObject var s: Store
   func item(_ source: Source, _ icon: String) -> some View {
     Label {
@@ -341,17 +400,19 @@ struct Sidebar: View {
       } header: {
         header("Smart Collections", smart: true)
       }
-      Section("Tags") {
+      Section {
         if s.tags.isEmpty { Text("No tags yet").font(.caption).foregroundStyle(.secondary) }
-        ForEach(s.tags, id: \.self) { tag in
-          Label {
-            Text(tag)
-          } icon: {
-            Circle().fill(s.color(tag)).frame(width: 9, height: 9)
-          }
-          .background(TagRowMarker(.tag(tag)))
-          .tag(Source.tag(tag)).contextMenu { TagMenu(tag: tag) }
-        }
+        SidebarTags()
+      } header: {
+        HStack {
+          Text("Tags").foregroundStyle(Color.mutedInk)
+          Spacer()
+          Button {
+            s.panel = .arrangeTag(name: nil, parent: nil)
+          } label: {
+            Image(systemName: "plus").foregroundStyle(Color.pine)
+          }.buttonStyle(.plain).help("New Tag").accessibilityLabel("New Tag")
+        }.background(TagRowMarker(.tagRoot))
       }
     }.listStyle(.sidebar)
       .scrollContentBackground(.hidden)
@@ -373,6 +434,7 @@ struct Sidebar: View {
             Image(systemName: "plus")
           }.menuStyle(.borderlessButton).fixedSize()
         }.font(.callout).foregroundStyle(.secondary).padding(12).background(Color.sage)
+          .overlay { SidebarDropTarget(zone: dropZone) }
       }
   }
   func header(_ name: String, smart: Bool) -> some View {
@@ -429,17 +491,35 @@ struct FolderActions: View {
 struct TagMenu: View {
   @EnvironmentObject var s: Store
   let tag: String
+  var sidebar = false
   var body: some View {
+    if sidebar {
+      Button("New Subtag…") { s.panel = .arrangeTag(name: nil, parent: tag) }
+      Button("Move Tag…") { s.panel = .arrangeTag(name: tag, parent: s.catalog.parentTag(of: tag)) }
+      Divider()
+    }
     Button("Rename Tag…") { s.panel = .libraryTag(tag, deleting: false) }
       .disabled(!s.progress.isEmpty)
     Button("Delete Tag…", role: .destructive) { s.panel = .libraryTag(tag, deleting: true) }
       .disabled(!s.progress.isEmpty)
     Divider()
     Menu("Tag Color") {
-      ForEach(0..<Color.swatches.count, id: \.self) { i in
-        Button(["Pine", "Indigo", "Orange", "Pink", "Blue", "Purple", "Teal", "Brown"][i]) {
-          s.configure { $0.colors[tag.canonical] = i }
-        }
+      choice(s.catalog.parentTag(of: tag) == nil ? "Automatic" : "Use Parent Color", slot: nil)
+      Divider()
+      ForEach(Color.swatches.indices, id: \.self) { i in
+        choice(["Pine", "Indigo", "Amber", "Pink", "Blue", "Purple", "Teal", "Brown"][i], slot: i)
+      }
+    }
+  }
+
+  private func choice(_ name: String, slot: Int?) -> some View {
+    Button {
+      s.configure { $0.colors[tag.canonical] = slot }
+    } label: {
+      if s.catalog.colors[tag.canonical] == slot {
+        Label(name, systemImage: "checkmark")
+      } else {
+        Text(name)
       }
     }
   }

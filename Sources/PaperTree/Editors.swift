@@ -19,7 +19,10 @@ struct Footer: View {
 struct FilterFields: View {
   @Binding var f: Filter
   var body: some View {
-    TextField("Keywords", text: $f.query, prompt: Text("Title, author, PDF or notes"))
+    Picker("Search in", selection: $f.scope) {
+      ForEach(SearchScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+    }
+    TextField("Keywords", text: $f.query, prompt: Text("Words or a quoted phrase"))
     TextField("All tags", text: $f.tags, prompt: Text("Separate with commas"))
       .help("Use double quotes around a tag containing commas.")
     TextField("Any venue", text: $f.venue, prompt: Text("ICML, NeurIPS"))
@@ -89,7 +92,7 @@ struct FolderEditor: View {
         if addSelected { s.update(s.selection) { $0.collections.insert(f.id) } }
         s.source = .folder(f.id)
       }
-    }.frame(width: 440, height: f.rule == nil ? 270 : 360)
+    }.frame(width: 440, height: f.rule == nil ? 270 : 405)
   }
 }
 struct EditPaper: View {
@@ -192,47 +195,57 @@ struct Preferences: View {
   @ViewState var naming = ""
   @ViewState var template = ""
   @ViewState var lookup = true
+  @ViewState private var tab = 0
+  private var changed: Bool {
+    naming != s.catalog.naming || template != s.catalog.template || lookup != s.catalog.lookup
+  }
+
   var body: some View {
     VStack(spacing: 0) {
-      Form {
-        Section("Library location") {
-          Text(s.library?.root.path ?? "No library open").textSelection(.enabled)
-          HStack {
-            Button("Choose Library…") {
-              dismiss()
-              s.chooseLibrary()
-            }.disabled(!s.progress.isEmpty)
-            Button("Show in Finder") {
-              if let lib = s.library { NSWorkspace.shared.open(lib.root) }
-            }
+      Picker("Library Settings", selection: $tab) {
+        Text("Library").tag(0)
+        Text("Import & Notes").tag(1)
+      }.labelsHidden().pickerStyle(.segmented).frame(width: 288).padding(.top, 20)
+        .disabled(s.transferring)
+      if tab == 0 {
+        LibrarySettings(hasEdits: changed)
+      } else {
+        Form {
+          Section("Import") {
+            Toggle("Look up DOI and arXiv identifiers online", isOn: $lookup)
+            TextField("PDF filename", text: $naming)
+            Text(
+              "Use {author}, {year}, {title}, {venue} or {key}. Apply to existing files with Rename PDFs Using Pattern."
+            ).font(.caption).foregroundStyle(.secondary)
           }
-          Text(
-            "For sync, choose the same mirrored Google Drive folder on each Mac. Switching libraries leaves the previous folder in place."
-          ).font(.caption).foregroundStyle(.secondary)
-        }
-        Section("Import") {
-          Toggle("Look up DOI and arXiv identifiers online", isOn: $lookup)
-          TextField("PDF filename", text: $naming)
-          Text(
-            "Use {author}, {year}, {title}, {venue} or {key}. Apply to existing files with Rename PDFs Using Pattern."
-          ).font(.caption).foregroundStyle(.secondary)
-        }
-        Section("Markdown note template") {
-          TextEditor(text: $template).font(.body.monospaced()).frame(height: 160)
-        }
-      }.formStyle(.grouped)
-      Footer(valid: !naming.clean.isEmpty) {
-        s.configure {
-          $0.naming = naming
-          $0.template = template
-          $0.lookup = lookup
-        }
+          Section("Markdown note template") {
+            TextEditor(text: $template).font(.body.monospaced()).frame(height: 160)
+          }
+        }.formStyle(.grouped).scrollContentBackground(.hidden)
       }
-    }.frame(width: 550, height: 590).onAppear {
-      naming = s.catalog.naming
-      template = s.catalog.template
-      lookup = s.catalog.lookup
-    }
+      Divider()
+      if changed {
+        Footer(valid: !naming.clean.isEmpty && s.library != nil) {
+          s.configure {
+            $0.naming = naming
+            $0.template = template
+            $0.lookup = lookup
+          }
+        }.disabled(s.transferring)
+      } else {
+        HStack {
+          Spacer()
+          Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            .buttonStyle(.borderedProminent).disabled(s.transferring)
+        }.padding()
+      }
+    }.frame(width: 570, height: 545).background(Color.paperPanel)
+      .interactiveDismissDisabled(s.transferring)
+      .onAppear {
+        naming = s.catalog.naming
+        template = s.catalog.template
+        lookup = s.catalog.lookup
+      }
   }
 }
 
@@ -275,6 +288,9 @@ struct LibraryTagEditor: View {
           if trashed > 0 { Text("Includes \(trashed) in Trash.") }
           if deleting {
             Text("Only the tag will be removed. All papers and notes will stay in place.")
+            if s.catalog.tagBranch(tag).count > 1 {
+              Text("Its subtags will move up one level.")
+            }
           } else if merging, let target = change.destination {
             Text("“\(target)” already exists. Merging keeps its color and removes duplicate tags.")
           }

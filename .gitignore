@@ -20,3 +20,6 @@ History/
 *.p12
 *.mobileprovision
 *.key
+
+# Frontend dependencies for rebuilding the bundled notes editor
+Editor/node_modules/

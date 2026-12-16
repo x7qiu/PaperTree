@@ -172,11 +172,16 @@ struct TagEditor: View {
     .padding(22).frame(width: 708, height: 578).background(Color.paperPanel)
     .overlay(alignment: .topLeading) {
       if let drag {
-        chip(drag.tag, symbol: "plus")
-          .background(Color.paperField, in: Capsule())
-          .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
-          .position(drag.location)
-          .allowsHitTesting(false)
+        GeometryReader { area in
+          let left = drag.location.x > area.size.width / 2
+          TagDragPreview(
+            name: drag.tag, color: tagColor(drag.tag), hint: targeted ? "Add to selection" : nil
+          )
+          .frame(width: area.size.width, alignment: left ? .trailing : .leading)
+          .offset(
+            x: left ? drag.location.x - area.size.width - 4 : drag.location.x + 4,
+            y: min(drag.location.y + 4, area.size.height - 70))
+        }.allowsHitTesting(false)
       }
     }
     .coordinateSpace(name: "tagEditor")
@@ -243,8 +248,12 @@ struct TagEditor: View {
     }
   }
 
+  private func tagColor(_ tag: String) -> Color {
+    newColors[tag.canonical].map { Color.swatches[$0] } ?? s.color(tag)
+  }
+
   private func chip(_ tag: String, symbol: String, detail: String? = nil) -> some View {
-    let tint = newColors[tag.canonical].map { Color.swatches[$0] } ?? s.color(tag)
+    let tint = tagColor(tag)
     return HStack(spacing: 6) {
       Text(verbatim: tag).font(.callout.weight(.medium)).lineLimit(1)
       if let detail { Text(detail).font(.caption.monospacedDigit()) }

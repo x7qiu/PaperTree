@@ -3,6 +3,7 @@ import PaperTreeCore
 import SwiftUI
 
 enum TagDragRow {
+  case tagRoot
   case tag(String)
   case paper(UUID)
 }
@@ -26,10 +27,12 @@ struct TagRowMarker: NSViewRepresentable {
 /// the app, and the normal PDF drop target continues to handle file imports.
 struct LibraryTagDrag: NSViewRepresentable {
   let store: Store
+  let dropZone: SidebarDropZone
   @Environment(\.undoManager) private var undoManager
   func makeNSView(context: Context) -> Handler { Handler() }
   func updateNSView(_ view: Handler, context: Context) {
     view.store = store
+    view.dropZone = dropZone
     view.actions = undoManager
   }
 
@@ -41,12 +44,15 @@ struct LibraryTagDrag: NSViewRepresentable {
 
   @MainActor final class Handler: NSView, NSGestureRecognizerDelegate {
     weak var store: Store?
+    weak var dropZone: SidebarDropZone?
     weak var actions: UndoManager?
     private var source: TagDragRow?
     private var selection = Set<UUID>()
     private weak var library: Library?
     private let overlay = Feedback()
-    private var escape: Any?
+    private var tagPreview: TagPreviewPanel?
+    private var eventMonitor: Any?
+    private var wheelUntil: TimeInterval = 0
     private var edgeTimer: Timer?
     private weak var originTable: NSTableView?
     private lazy var pan: NSPanGestureRecognizer = {
@@ -93,22 +99,87 @@ struct LibraryTagDrag: NSViewRepresentable {
       guard index >= 0, let rowView = table.rowView(atRow: index, makeIfNecessary: false),
         let row = marker(in: rowView)
       else { return nil }
-      let rect = table.rect(ofRow: index).intersection(table.visibleRect)
-      return (row, table, table.convert(rect, to: nil))
+      // A partly visible row can extend behind the footer. Keep its drop
+      // indicator inside the exposed part of the list.
+      let rect = table.convert(table.rect(ofRow: index), to: nil).intersection(viewport(table))
+      guard rect.contains(point) else { return nil }
+      return (row, table, rect)
     }
 
-    // Scroll the destination list while the pointer rests near either edge.
-    private func scrollAtEdge() {
-      let point = pan.location(in: nil)
-      guard let table = table(at: point), table !== originTable else { return }
-      let visible = table.visibleRect
-      let y = table.convert(point, from: nil).y
-      let delta: CGFloat = y < visible.minY + 20 ? -12 : y > visible.maxY - 20 ? 12 : 0
-      guard delta != 0 else { return }
-      let next = max(0, min(table.bounds.height - visible.height, visible.minY + delta))
-      guard abs(next - visible.minY) > 0.5 else { return }
-      table.scroll(NSPoint(x: visible.minX, y: next))
+    // The sidebar scrolls behind the macOS title bar and the settings footer.
+    // Use the unobstructed area, in window coordinates (positive Y is up).
+    private func viewport(_ table: NSTableView) -> NSRect {
+      guard let window, let clip = table.enclosingScrollView?.contentView else { return .zero }
+      var rect = clip.convert(clip.bounds, to: nil).intersection(window.contentLayoutRect)
+      if let footer = dropZone?.boundsInWindow, footer.midX >= rect.minX, footer.midX <= rect.maxX {
+        let bottom = max(rect.minY, footer.maxY)
+        rect = NSRect(
+          x: rect.minX, y: bottom, width: rect.width, height: max(0, rect.maxY - bottom))
+      }
+      return rect
+    }
+
+    private func scrollTable(at point: NSPoint) -> NSTableView? {
+      // The source row may have scrolled out of the list. The table and
+      // captured tag stay valid even if AppKit recycles that row's view.
+      if case .tag = source, let sidebar = originTable {
+        let rect = viewport(sidebar)
+        if point.x >= rect.minX && point.x <= rect.maxX {
+          return rect.insetBy(dx: 0, dy: -5).contains(point) ? sidebar : nil
+        }
+      }
+      guard let table = table(at: point), table !== originTable else { return nil }
+      return table
+    }
+
+    private func scroll(_ table: NSTableView, by delta: CGFloat) {
+      guard delta != 0, let scroll = table.enclosingScrollView else { return }
+      let clip = scroll.contentView
+      let proposed = clip.bounds.offsetBy(dx: 0, dy: clip.isFlipped ? delta : -delta)
+      let next = clip.constrainBoundsRect(proposed).origin
+      guard next != clip.bounds.origin else { return }
+      clip.scroll(to: next)
+      scroll.reflectScrolledClipView(clip)
+      table.layoutSubtreeIfNeeded()
+      // A stationary pointer can now be over a different tag.
       track(pan)
+    }
+
+    private func scrollWheelDuringDrag(_ event: NSEvent) -> Bool {
+      guard case .tag = source, event.scrollingDeltaY != 0,
+        let table = scrollTable(at: pan.location(in: nil)), table === originTable
+      else { return false }
+      wheelUntil = ProcessInfo.processInfo.systemUptime + 0.4
+      let distance = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 24)
+      scroll(table, by: -distance)
+      return true
+    }
+
+    private func scrollAtEdge() {
+      guard ProcessInfo.processInfo.systemUptime >= wheelUntil else { return }
+      let point = pan.location(in: nil)
+      guard let table = scrollTable(at: point), rootTarget(at: point) == nil else { return }
+      let rect = viewport(table)
+      guard rect.height > 0 else { return }
+      let edge = min(48, rect.height / 4)
+      let top = rect.maxY - point.y
+      let bottom = point.y - rect.minY
+      let distance = min(top, bottom)
+      guard distance < edge else { return }
+      let speed = 2 + 14 * (1 - max(0, distance) / edge)
+      scroll(table, by: top < bottom ? -speed : speed)
+    }
+
+    private func rootTarget(at point: NSPoint) -> (
+      row: TagDragRow, table: NSTableView, bounds: NSRect
+    )? {
+      guard case .tag = source, let zone = dropZone, zone.active,
+        let footer = zone.boundsInWindow, let sidebar = originTable
+      else { return nil }
+      let rect = viewport(sidebar)
+      let leftEdge = rect.contains(point) && point.x < rect.minX + 26
+      guard footer.contains(point) || leftEdge else { return nil }
+      return (.tagRoot, sidebar, footer)
     }
 
     func gestureRecognizer(
@@ -119,9 +190,11 @@ struct LibraryTagDrag: NSViewRepresentable {
       source = nil
       guard event.clickCount == 1,
         event.modifierFlags.intersection([.shift, .control, .command, .option]).isEmpty,
-        let store, store.panel == nil, store.source != .trash,
+        let store, store.panel == nil,
         let start = hit(event.locationInWindow)
       else { return false }
+      if case .tagRoot = start.row { return false }
+      if case .paper = start.row, store.source == .trash { return false }
       source = start.row
       originTable = start.table
       selection = store.selection
@@ -142,6 +215,7 @@ struct LibraryTagDrag: NSViewRepresentable {
     }
 
     private func assignment(to destination: TagDragRow) -> TagDrop? {
+      guard store?.source != .trash else { return nil }
       switch (source, destination) {
       case (.tag(let name), .paper(let id)), (.paper(let id), .tag(let name)):
         return TagDrop(tag: name, row: id, selection: selection)
@@ -158,10 +232,14 @@ struct LibraryTagDrag: NSViewRepresentable {
       }
       switch gesture.state {
       case .began where overlay.superview == nil:
+        if case .tag(let tag) = source, let window {
+          dropZone?.active = store.catalog.parentTag(of: tag) != nil
+          tagPreview = TagPreviewPanel(name: tag, color: store.color(tag), parent: window)
+        }
         overlay.frame = root.bounds
         overlay.autoresizingMask = [.width, .height]
         root.addSubview(overlay, positioned: .above, relativeTo: nil)
-        let timer = Timer(timeInterval: 0.09, repeats: true) { [weak self] timer in
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] timer in
           MainActor.assumeIsolated {
             guard let self else {
               timer.invalidate()
@@ -172,8 +250,13 @@ struct LibraryTagDrag: NSViewRepresentable {
         }
         edgeTimer = timer
         RunLoop.main.add(timer, forMode: .common)
-        escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-          guard event.keyCode == 53, let self, event.window === self.window else { return event }
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) {
+          [weak self] event in
+          guard let self, event.window === self.window else { return event }
+          if event.type == .scrollWheel {
+            return self.scrollWheelDuringDrag(event) ? nil : event
+          }
+          guard event.keyCode == 53 else { return event }
           self.pan.isEnabled = false
           self.pan.isEnabled = true
           self.finish()
@@ -181,7 +264,23 @@ struct LibraryTagDrag: NSViewRepresentable {
         }
         fallthrough
       case .began, .changed, .ended:
-        let target = hit(gesture.location(in: nil))
+        let point = gesture.location(in: nil)
+        let target = rootTarget(at: point) ?? hit(point)
+        if case .tag(let name) = source, let target {
+          switch target.row {
+          case .tag(let parent):
+            handleMove(
+              name, under: parent, bounds: target.bounds, table: target.table, gesture: gesture,
+              store: store)
+            return
+          case .tagRoot:
+            handleMove(
+              name, under: nil, bounds: target.bounds, table: target.table, gesture: gesture,
+              store: store)
+            return
+          case .paper: break
+          }
+        }
         let drop = target.flatMap { assignment(to: $0.row) }
         if gesture.state == .ended {
           let paperTable = if case .paper = source { originTable } else { target?.table }
@@ -198,6 +297,7 @@ struct LibraryTagDrag: NSViewRepresentable {
         }
         overlay.location = gesture.location(in: overlay)
         var count = 0
+        var hint: String?
         if let drop, let target {
           let key = drop.tag.canonical
           count = drop.ids.reduce(0) { total, id in
@@ -206,17 +306,22 @@ struct LibraryTagDrag: NSViewRepresentable {
             else { return total }
             return total + 1
           }
-          overlay.destination = overlay.convert(target.bounds, from: nil)
+          overlay.destination = .assignment(overlay.convert(target.bounds, from: nil))
           overlay.tint = NSColor(store.color(drop.tag))
-          overlay.label =
-            count == 0
-            ? "Already tagged" : "+  \(drop.tag)" + (count > 1 ? "  ·  \(count) papers" : "")
+          if tagPreview != nil {
+            hint =
+              count == 0 ? "Already tagged" : count == 1 ? "Add to paper" : "Add to \(count) papers"
+          } else {
+            overlay.label =
+              count == 0
+              ? "Already tagged" : "+  \(drop.tag)" + (count > 1 ? "  ·  \(count) papers" : "")
+          }
         } else {
           overlay.destination = nil
           switch source {
-          case .tag(let tag):
-            overlay.label = tag
-            overlay.tint = NSColor(store.color(tag))
+          case .tagRoot: return
+          case .tag:
+            break
           case .paper(let id):
             overlay.label =
               selection.contains(id) && selection.count > 1
@@ -224,20 +329,51 @@ struct LibraryTagDrag: NSViewRepresentable {
             overlay.tint = NSColor(Color.pine)
           }
         }
+        if let tagPreview {
+          overlay.label = ""
+          tagPreview.follow(gesture.location(in: nil), hint: hint)
+        }
         overlay.needsDisplay = true
         (count > 0 ? NSCursor.dragCopy : NSCursor.operationNotAllowed).set()
       default: finish()
       }
     }
 
+    private func handleMove(
+      _ name: String, under parent: String?, bounds: NSRect, table: NSTableView,
+      gesture: NSPanGestureRecognizer, store: Store
+    ) {
+      let valid = store.catalog.canMoveTag(name, under: parent)
+      if gesture.state == .ended {
+        finish()
+        guard valid else { return }
+        if window?.firstResponder is NSTextView { window?.makeFirstResponder(table) }
+        store.moveTag(name, under: parent, undoManager: actions ?? window?.undoManager)
+        return
+      }
+      overlay.destination = valid ? .parent(overlay.convert(bounds, from: nil)) : nil
+      overlay.tint = NSColor(store.color(parent ?? name))
+      overlay.label = ""
+      // Keep the translucent tag below the bar, even near the top of the row.
+      var point = gesture.location(in: nil)
+      if valid && bounds.contains(point) { point.y = min(point.y, bounds.minY + 6) }
+      tagPreview?.follow(point, hint: nil)
+      overlay.needsDisplay = true
+      (valid ? NSCursor.closedHand : NSCursor.operationNotAllowed).set()
+    }
+
     private func finish() {
+      tagPreview?.dismiss()
+      tagPreview = nil
       edgeTimer?.invalidate()
       edgeTimer = nil
       originTable = nil
-      if let escape {
-        NSEvent.removeMonitor(escape)
-        self.escape = nil
+      if let eventMonitor {
+        NSEvent.removeMonitor(eventMonitor)
+        self.eventMonitor = nil
       }
+      wheelUntil = 0
+      if dropZone?.active == true { dropZone?.active = false }
       if overlay.superview != nil {
         overlay.removeFromSuperview()
         NSCursor.arrow.set()
@@ -251,19 +387,33 @@ struct LibraryTagDrag: NSViewRepresentable {
   final class Feedback: NSView {
     var tint = NSColor.systemGreen
     var location = NSPoint.zero
-    var destination: NSRect?
+    enum Destination {
+      case assignment(NSRect)
+      case parent(NSRect)
+    }
+    var destination: Destination?
     var label = ""
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) {
-      if let destination, destination.height > 3 {
+      switch destination {
+      case .parent(let row) where row.width > 20 && row.height >= 4:
+        // This AppKit overlay is unflipped, so minY is the lower edge.
+        let bar = NSRect(x: row.minX + 9, y: row.minY + 1, width: row.width - 18, height: 3)
+        tint.withAlphaComponent(0.13).setFill()
+        NSBezierPath(roundedRect: row.insetBy(dx: 5, dy: 1), xRadius: 6, yRadius: 6).fill()
+        tint.setFill()
+        NSBezierPath(roundedRect: bar, xRadius: 1.5, yRadius: 1.5).fill()
+      case .assignment(let row) where row.height > 3:
         let path = NSBezierPath(
-          roundedRect: destination.insetBy(dx: 4, dy: 1), xRadius: 7, yRadius: 7)
+          roundedRect: row.insetBy(dx: 4, dy: 1), xRadius: 7, yRadius: 7)
         tint.withAlphaComponent(0.15).setFill()
         path.fill()
         tint.setStroke()
         path.lineWidth = 2
         path.stroke()
+      default: break
       }
+      guard !label.isEmpty else { return }
       let style = NSMutableParagraphStyle()
       style.lineBreakMode = .byTruncatingTail
       let text = NSAttributedString(
@@ -287,5 +437,97 @@ struct LibraryTagDrag: NSViewRepresentable {
         .fill()
       text.draw(in: CGRect(x: rect.minX + 27, y: rect.midY - 8, width: width - 36, height: 17))
     }
+  }
+}
+
+/// A translucent copy of the sidebar label. Its identity stays constant when
+/// the prospective destination (and therefore the action hint) changes.
+struct TagDragPreview: View {
+  let name: String
+  let color: Color
+  let hint: String?
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      Circle().fill(color).frame(width: 10, height: 10)
+        .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+      VStack(alignment: .leading, spacing: 2) {
+        Text(verbatim: name).font(.system(size: 14, weight: .medium)).foregroundStyle(
+          Color.forestInk)
+        if let hint {
+          Text(verbatim: hint).font(.caption).foregroundStyle(Color.mutedInk)
+        }
+      }.lineLimit(1).truncationMode(.middle)
+    }
+    .padding(.horizontal, 12).padding(.vertical, 8)
+    .frame(maxWidth: 280, alignment: .leading)
+    .fixedSize()
+    .background {
+      RoundedRectangle(cornerRadius: 10, style: .continuous)
+        .fill(Color.paperField)
+        .overlay {
+          RoundedRectangle(cornerRadius: 10, style: .continuous).fill(color.opacity(0.11))
+        }
+        .overlay {
+          RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(color.opacity(0.36))
+        }
+    }
+    .compositingGroup()
+    .opacity(reduceTransparency ? 1 : 0.83)
+    .shadow(color: .black.opacity(0.22), radius: 5, y: 3)
+    .padding(10)
+    .accessibilityHidden(true)
+  }
+}
+
+/// A nonactivating child window stays above the sidebar and inspector even
+/// when the pointer crosses between their separate AppKit hosting views.
+@MainActor private final class TagPreviewPanel {
+  private let panel: NSPanel
+  private let host: NSHostingView<TagDragPreview>
+  private weak var parent: NSWindow?
+
+  init(name: String, color: Color, parent: NSWindow) {
+    self.parent = parent
+    host = NSHostingView(rootView: TagDragPreview(name: name, color: color, hint: nil))
+    panel = NSPanel(
+      contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+      defer: false)
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = false
+    panel.ignoresMouseEvents = true
+    panel.animationBehavior = .none
+    panel.appearance = parent.effectiveAppearance
+    panel.contentView = host
+    panel.setContentSize(host.fittingSize)
+  }
+
+  func follow(_ location: NSPoint, hint: String?) {
+    guard let parent else { return }
+    if host.rootView.hint != hint {
+      let preview = host.rootView
+      host.rootView = TagDragPreview(name: preview.name, color: preview.color, hint: hint)
+      panel.setContentSize(host.fittingSize)
+    }
+    let point = parent.convertPoint(toScreen: location)
+    let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? parent.screen
+    let area = screen?.visibleFrame ?? parent.frame
+    let size = panel.frame.size
+    var x = point.x + 6
+    var y = point.y - size.height - 5
+    if x + size.width > area.maxX { x = point.x - size.width - 6 }
+    if y < area.minY { y = point.y + 5 }
+    panel.setFrameOrigin(NSPoint(x: x, y: y))
+    if panel.parent == nil {
+      parent.addChildWindow(panel, ordered: .above)
+      panel.orderFront(nil)
+    }
+  }
+
+  func dismiss() {
+    parent?.removeChildWindow(panel)
+    panel.orderOut(nil)
   }
 }

@@ -77,7 +77,16 @@ package struct Paper: Codable, Identifiable, Equatable {
 package struct Filter: Codable, Equatable {
   package var query = "", tags = "", venue = "", from = "", to = ""
   package init() {}
-  package var active: Bool { self != Filter() }
+  // Absent in older Smart Collections and when searching everything.
+  private var searchScope: SearchScope?
+  package var scope: SearchScope {
+    get { searchScope ?? .everything }
+    set { searchScope = newValue == .everything ? nil : newValue }
+  }
+  package var active: Bool {
+    !query.clean.isEmpty || !tags.clean.isEmpty || !venue.clean.isEmpty || !from.clean.isEmpty
+      || !to.clean.isEmpty
+  }
   package func includes(_ p: Paper, matching: Set<UUID>?) -> Bool {
     if let matching, !matching.contains(p.id) { return false }
     if let lower = Int(from), (Int(p.year) ?? -1) < lower { return false }
@@ -104,6 +113,8 @@ package struct Folder: Codable, Identifiable, Equatable {
 package struct Catalog: Codable, Equatable {
   package var folders: [Folder] = []
   package var colors: [String: Int] = [:]
+  // Optional so older, flat libraries open without a migration.
+  package var tagNodes: [String: TagNode]?
   package var template =
     "# Summary\n\n## Research problem\n\n## Main contributions\n\n## Methodology\n\n## Key results\n\n## Limitations\n\n## My thoughts\n\n## Related papers\n\n## Ideas for future work\n"
   package var naming = "{author}_{year}_{title}"
