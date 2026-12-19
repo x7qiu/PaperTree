@@ -104,6 +104,21 @@ class PreviewWidget extends WidgetType {
 }
 
 const inline = { Emphasis: "italic", StrongEmphasis: "bold", Strikethrough: "strike", InlineCode: "inline" }
+// The parser knows which item owns each paragraph, regardless of whether
+// the original indentation used tabs or spaces.
+function listLayout(marker, task) {
+  let depth = 0
+  for (let parent = marker.parent?.parent; parent; parent = parent.parent) {
+    if (parent.name === "ListItem") depth++
+  }
+  const length = marker.to - marker.from
+  const width = task ? 1.6 : length === 1 ? 1 : Math.max(2, length * 0.65 + 0.3)
+  return {
+    class: depth ? "pt-list pt-nested" : "pt-list",
+    style: `--list-depth: ${depth}; --marker-width: ${width}em`,
+  }
+}
+
 function build(state) {
   const doc = state.doc,
     cursor = state.selection.main
@@ -149,7 +164,33 @@ function build(state) {
         styleLine(line, "quote")
         if (!onLine(line)) replace(from, to)
       } else if (name === "ListMark") {
-        const task = ref.node.nextSibling?.name === "Task"
+        const line = doc.lineAt(from)
+        const marker = ref.node
+        const checkbox = marker.nextSibling?.getChild("TaskMarker")
+        const task = checkbox && checkbox.to <= line.to ? checkbox : null
+        // Reserve the same space for the marker on every visual row. The
+        // first row uses its left margin to display the editable prefix.
+        if (/^[ \t]*$/.test(doc.sliceString(line.from, from))) {
+          const attributes = listLayout(marker, task)
+          const markerEnd = task?.to ?? to
+          const gap = /^[ \t]*/.exec(doc.sliceString(markerEnd, line.to))[0]
+          ranges.push(Decoration.line({ attributes }).range(line.from))
+          mark(line.from, markerEnd + gap.length, "list-prefix")
+
+          // Explicit line breaks and subsequent paragraphs have a separate
+          // CodeMirror line. Only indent prose owned by this item, never its
+          // nested lists or code blocks.
+          for (let part = marker.nextSibling; part; part = part.nextSibling) {
+            if (part.name !== "Paragraph" && part.name !== "Task") continue
+            const first = Math.max(line.number + 1, doc.lineAt(part.from).number)
+            const last = doc.lineAt(part.to).number
+            for (let i = first; i <= last; i++) {
+              const next = doc.line(i)
+              ranges.push(Decoration.line({ attributes }).range(next.from))
+              mark(next.from, next.from + /^[ \t]*/.exec(next.text)[0].length, "list-prefix")
+            }
+          }
+        }
         if (!inside(from, to + 1) && task) replace(from, to)
         else if (!inside(from, to + 1) && to - from === 1) mark(from, to, "bullet")
         else mark(from, to, "marker")

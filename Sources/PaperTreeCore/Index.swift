@@ -91,13 +91,17 @@ package final class SearchIndex {
       ])
   }
 
-  package func update(_ p: Paper, notes: String) throws {
-    let fields: [(SearchField, String)] =
+  package func update(_ p: Paper, notes: String, displayVenue: String? = nil) throws {
+    var fields: [(SearchField, String)] =
       [
         (.title, p.title), (.author, p.authors), (.year, p.year), (.venue, p.venue),
         (.identifier, p.doi), (.identifier, p.arxiv), (.identifier, p.key), (.abstract, p.abstract),
       ] + p.displayTags.map { (.tag, $0) }
-    let signature = digest(try JSONEncoder().encode(fields.map(\.1) + [notes]))
+    if let displayVenue, displayVenue.canonical != p.venue.canonical {
+      fields.append((.venue, displayVenue))
+    }
+    let signature = digest(
+      try JSONEncoder().encode(fields.map { [$0.0.rawValue, $0.1] } + [["notes", notes]]))
     var current = false
     try run("SELECT signature FROM entries WHERE id=?", [p.id.uuidString]) {
       current = $0[0] == signature

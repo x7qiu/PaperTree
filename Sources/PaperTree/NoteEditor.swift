@@ -23,7 +23,19 @@ import WebKit
 
 final class NoteWebView: WKWebView {
   weak var session: NoteEditorSession?
+  let spelling = NoteSpelling()
   var enabled = true
+  var fontSize: Binding<Int>?
+
+  // A click coming from a PDF viewer should place the caret immediately.
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+    enabled && event?.type == .leftMouseDown || super.acceptsFirstMouse(for: event)
+  }
+
+  override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+    super.willOpenMenu(menu, with: event)
+    spelling.addSuggestions(to: menu, in: self)
+  }
   var pasteImage: ((NSImage) -> String?)?
 
   // Resolve shortcuts before the app menu (where ⌘I normally means Import).
@@ -33,6 +45,20 @@ final class NoteWebView: WKWebView {
       let responder = window?.firstResponder as? NSView,
       responder === self || responder.isDescendant(of: self)
     {
+      if let fontSize, flags == .command || flags == [.command, .shift] {
+        switch key {
+        case "+", "=":
+          fontSize.wrappedValue = min(fontSize.wrappedValue + 1, NoteFontSize.range.upperBound)
+          return true
+        case "-":
+          fontSize.wrappedValue = max(fontSize.wrappedValue - 1, NoteFontSize.range.lowerBound)
+          return true
+        case "0":
+          fontSize.wrappedValue = NoteFontSize.standard
+          return true
+        default: break
+        }
+      }
       if flags == .command {
         if let command = ["b": "bold", "i": "italic", "k": "link", "z": "undo"][key] {
           session?.command(command)
@@ -59,6 +85,8 @@ struct NoteEditor: NSViewRepresentable {
   let text: String
   let version: Int
   let source: Bool
+  @Binding var fontSize: Int
+  let checkSpelling: Bool
   let folder: URL
   let edit: (String) -> Void
   let flush: () -> Void
@@ -71,7 +99,9 @@ struct NoteEditor: NSViewRepresentable {
     var loaded = false
     var sentVersion: Int?
     var source: Bool?
+    var fontSize: Int?
     var enabled: Bool?
+    var checkSpelling: Bool?
     init(_ parent: NoteEditor) { self.parent = parent }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -91,13 +121,25 @@ struct NoteEditor: NSViewRepresentable {
 
     func update(_ web: NoteWebView) {
       guard loaded else { return }
+      // Resizing text must leave the document, selection and undo stack intact.
+      if fontSize != parent.fontSize {
+        fontSize = parent.fontSize
+        web.callAsyncJavaScript(
+          "window.paperTree.setFontSize(size)",
+          arguments: ["size": parent.fontSize], in: nil, in: .page, completionHandler: nil)
+      }
       let reload = sentVersion != parent.version
-      guard reload || source != parent.source || enabled != web.enabled else { return }
+      guard
+        reload || source != parent.source || enabled != web.enabled
+          || checkSpelling != parent.checkSpelling
+      else { return }
+      checkSpelling = parent.checkSpelling
       source = parent.source
       enabled = web.enabled
       sentVersion = parent.version
       var options: [String: Any] = [
         "source": parent.source, "enabled": web.enabled, "version": parent.version,
+        "checkSpelling": parent.checkSpelling,
       ]
       if reload { options["text"] = parent.text }
       let script = reload ? "window.paperTree.load(options)" : "window.paperTree.configure(options)"
@@ -146,9 +188,23 @@ struct NoteEditor: NSViewRepresentable {
         replyHandler(nil, "Invalid message")
         return
       }
+      if action == "spell" {
+        if checkSpelling == true, let text = body["text"] as? String,
+          let web = message.webView as? NoteWebView
+        {
+          web.spelling.check(text, reply: replyHandler)
+        } else {
+          replyHandler([], nil)
+        }
+        return
+      }
       var response: String?
       defer { replyHandler(response, nil) }
       switch action {
+      case "suggest":
+        if checkSpelling == true, enabled == true, let word = body["word"] as? String {
+          (message.webView as? NoteWebView)?.spelling.pending = word
+        }
       case "edit":
         if body["generation"] as? Int == parent.version, let text = body["text"] as? String {
           parent.edit(text)
@@ -196,6 +252,7 @@ struct NoteEditor: NSViewRepresentable {
 
   func updateNSView(_ web: NoteWebView, context: Context) {
     context.coordinator.parent = self
+    web.fontSize = $fontSize
     web.enabled = context.environment.isEnabled
     web.pasteImage = addImage
     context.coordinator.update(web)
@@ -204,7 +261,9 @@ struct NoteEditor: NSViewRepresentable {
   static func dismantleNSView(_ web: NoteWebView, coordinator: Coordinator) {
     web.configuration.userContentController.removeScriptMessageHandler(
       forName: "notes", contentWorld: .page)
+    web.spelling.close()
     web.navigationDelegate = nil
     web.pasteImage = nil
+    web.fontSize = nil
   }
 }

@@ -21,7 +21,15 @@ enum AppAppearance: String, CaseIterable {
   }
 }
 
-struct AppearancePreferences: View {
+enum NoteFontSize {
+  static let key = "noteFontSize"
+  static let standard = 17
+  static let range = 12...32
+}
+
+struct AppPreferences: View {
+  @AppStorage(NoteFontSize.key) private var fontSize = NoteFontSize.standard
+  @AppStorage("checkNoteSpelling") private var checkSpelling = true
   @Binding var selection: AppAppearance
 
   var body: some View {
@@ -57,7 +65,30 @@ struct AppearancePreferences: View {
           : "Applies to all PaperTree windows on this Mac, across every library."
       )
       .font(.callout).foregroundStyle(Color.mutedInk)
+      Divider()
+      VStack(alignment: .leading, spacing: 8) {
+        Text("Notes").font(.headline)
+        HStack(spacing: 12) {
+          Text("Font size")
+          Spacer()
+          Stepper(value: $fontSize, in: NoteFontSize.range) {
+            Text("\(fontSize) px").monospacedDigit()
+          }
+          .fixedSize()
+          .accessibilityLabel("Note font size")
+          .accessibilityValue("\(fontSize) pixels")
+          Button("Reset") { fontSize = NoteFontSize.standard }
+            .disabled(fontSize == NoteFontSize.standard)
+        }
+        Text("Use ⌘+ and ⌘− in a note. Press ⌘0 to reset.")
+          .font(.callout).foregroundStyle(Color.mutedInk)
+          .padding(.bottom, 4)
+        Toggle("Check spelling as I type", isOn: $checkSpelling)
+        Text("Uses macOS spelling suggestions. Automatic correction stays off.")
+          .font(.callout).foregroundStyle(Color.mutedInk)
+      }
     }
+    .frame(width: 416, alignment: .leading)
     .padding(24)
     .foregroundStyle(Color.forestInk)
     .background(Color.paperPanel)

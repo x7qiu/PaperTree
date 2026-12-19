@@ -10,6 +10,8 @@ struct NoteView: View {
   @ViewState private var text = ""
   @ViewState private var baseline: Data?
   @StateObject private var editor = NoteEditorSession()
+  @AppStorage(NoteFontSize.key) private var fontSize = NoteFontSize.standard
+  @AppStorage("checkNoteSpelling") private var checkSpelling = true
   @ViewState private var source = false
   @ViewState private var version = 0
   @ViewState private var conflict = ""
@@ -93,10 +95,13 @@ struct NoteView: View {
       if editor.failed {
         Text("The live editor couldn’t load. You can still edit the Markdown source.")
           .font(.callout).foregroundStyle(Color.amber).padding(8)
-        MarkdownEditor(text: Binding(get: { text }, set: edit), addImage: addImage)
+        MarkdownEditor(
+          text: Binding(get: { text }, set: edit), fontSize: fontSize, checkSpelling: checkSpelling,
+          addImage: addImage)
       } else if let lib {
         NoteEditor(
-          session: editor, text: text, version: version, source: source,
+          session: editor, text: text, version: version, source: source, fontSize: $fontSize,
+          checkSpelling: checkSpelling,
           folder: lib.directory(key.id), edit: edit, flush: flush, addImage: addImage
         ) { id in
           if s.papers[id] != nil { openWindow(value: NoteKey(id: id, root: key.root)) }
@@ -249,6 +254,8 @@ final class PasteView: NSTextView {
 }
 struct MarkdownEditor: NSViewRepresentable {
   @Binding var text: String
+  let fontSize: Int
+  let checkSpelling: Bool
   let addImage: (NSImage) -> String?
   final class Delegate: NSObject, NSTextViewDelegate {
     var parent: MarkdownEditor
@@ -275,9 +282,9 @@ struct MarkdownEditor: NSViewRepresentable {
     scroll.backgroundColor = NSColor(Color.parchment)
     v.isRichText = false
     v.allowsUndo = true
+    v.isAutomaticSpellingCorrectionEnabled = false
     v.isAutomaticQuoteSubstitutionEnabled = false
     v.isAutomaticDashSubstitutionEnabled = false
-    v.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
     v.delegate = context.coordinator
     scroll.documentView = v
     return scroll
@@ -285,7 +292,11 @@ struct MarkdownEditor: NSViewRepresentable {
   func updateNSView(_ scroll: NSScrollView, context: Context) {
     guard let view = scroll.documentView as? PasteView else { return }
     context.coordinator.parent = self
+    if view.font?.pointSize != CGFloat(fontSize) {
+      view.font = .monospacedSystemFont(ofSize: CGFloat(fontSize), weight: .regular)
+    }
     view.isEditable = context.environment.isEnabled
+    view.isContinuousSpellCheckingEnabled = checkSpelling
     view.addImage = addImage
     if view.string != text { view.string = text }
   }

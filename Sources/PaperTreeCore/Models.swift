@@ -87,12 +87,15 @@ package struct Filter: Codable, Equatable {
     !query.clean.isEmpty || !tags.clean.isEmpty || !venue.clean.isEmpty || !from.clean.isEmpty
       || !to.clean.isEmpty
   }
-  package func includes(_ p: Paper, matching: Set<UUID>?) -> Bool {
+  package func includes(_ p: Paper, matching: Set<UUID>?, displayVenue: String? = nil) -> Bool {
     if let matching, !matching.contains(p.id) { return false }
     if let lower = Int(from), (Int(p.year) ?? -1) < lower { return false }
     if let upper = Int(to), (Int(p.year) ?? Int.max) > upper { return false }
     if !venue.tagList.isEmpty
-      && !venue.tagList.contains(where: { p.venue.canonical.contains($0.canonical) })
+      && !venue.tagList.contains(where: {
+        p.venue.canonical.contains($0.canonical)
+          || displayVenue?.canonical.contains($0.canonical) == true
+      })
     {
       return false
     }
@@ -115,6 +118,7 @@ package struct Catalog: Codable, Equatable {
   package var colors: [String: Int] = [:]
   // Optional so older, flat libraries open without a migration.
   package var tagNodes: [String: TagNode]?
+  package var venueAliases: [String: String]?
   package var template =
     "# Summary\n\n## Research problem\n\n## Main contributions\n\n## Methodology\n\n## Key results\n\n## Limitations\n\n## My thoughts\n\n## Related papers\n\n## Ideas for future work\n"
   package var naming = "{author}_{year}_{title}"

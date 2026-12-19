@@ -88,11 +88,14 @@ private struct PaperDetails: View {
 
   private var heading: some View {
     VStack(alignment: .leading, spacing: 8) {
-      let publication = [paper.venue, paper.year].filter { !$0.clean.isEmpty }.joined(
-        separator: "  ·  ")
+      let publication = [s.overview.venue(for: paper), paper.year].filter { !$0.clean.isEmpty }
+        .joined(
+          separator: "  ·  ")
       if !publication.isEmpty {
-        Text(publication).font(.callout.weight(.semibold)).foregroundStyle(Color.pine)
-          .textSelection(.enabled)
+        Text(publication).font(.callout.weight(.semibold)).foregroundStyle(Color.pine).help(
+          paper.venue
+        )
+        .textSelection(.enabled)
       }
       Text(paper.title).font(.system(size: 19, weight: .semibold)).foregroundStyle(Color.forestInk)
         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)

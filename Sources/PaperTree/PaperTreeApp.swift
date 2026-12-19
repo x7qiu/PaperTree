@@ -84,6 +84,7 @@ struct NoteKey: Codable, Hashable {
             "n", modifiers: [.command, .shift])
         Divider()
         Button("Choose Library…") { store.chooseLibrary() }.disabled(!store.progress.isEmpty)
+        Button("Manage Venues…") { store.panel = .venues }.disabled(store.transferring)
         Button("Library Settings…") { store.panel = .preferences }.disabled(store.transferring)
         Button("Export Selected as BibTeX…") { store.export() }.disabled(
           store.transferring || store.selection.isEmpty)
@@ -124,7 +125,7 @@ struct NoteKey: Codable, Hashable {
       SidebarCommands()
     }
     Settings {
-      AppearancePreferences(selection: $appearance).tint(.pine)
+      AppPreferences(selection: $appearance).tint(.pine)
     }
     WindowGroup("Notes", for: NoteKey.self) { $key in
       if let key { NoteView(key: key).environmentObject(store).tint(.pine) }
@@ -347,6 +348,7 @@ struct LibraryView: View {
       case .libraryTag(let tag, let deleting): LibraryTagEditor(tag: tag, deleting: deleting)
       case .arrangeTag(let name, let parent): TagPlacement(name: name, parent: parent)
       case .preferences: Preferences()
+      case .venues: VenueManager()
       case .citations(let id, let direction): CitationBrowser(id: id, direction: direction)
       }
     }
@@ -370,29 +372,45 @@ struct LibraryView: View {
 struct Sidebar: View {
   let dropZone: SidebarDropZone
   @EnvironmentObject var s: Store
-  func item(_ source: Source, _ icon: String) -> some View {
-    Label {
-      Text(source.fixedTitle).foregroundStyle(s.source == source ? Color.primary : Color.forestInk)
-    } icon: {
-      Image(systemName: icon).foregroundStyle(s.source == source ? Color.primary : Color.pine)
+  @AppStorage("sidebar.libraryExpanded") private var libraryExpanded = true
+  @AppStorage("sidebar.collectionsExpanded") private var collectionsExpanded = true
+  @AppStorage("sidebar.smartExpanded") private var smartExpanded = true
+  @AppStorage("sidebar.tagsExpanded") private var tagsExpanded = true
+  @AppStorage("sidebar.venuesExpanded") private var venuesExpanded = true
+
+  func item(_ source: Source, _ icon: String, count: Int? = nil) -> some View {
+    HStack(spacing: 4) {
+      Label {
+        Text(source.fixedTitle).foregroundStyle(
+          s.source == source ? Color.primary : Color.forestInk)
+      } icon: {
+        Image(systemName: icon).foregroundStyle(s.source == source ? Color.primary : Color.pine)
+      }
+      if let count {
+        Spacer(minLength: 3)
+        SidebarCount(count: count)
+      }
     }.tag(source)
   }
   var body: some View {
     List(selection: $s.source) {
-      Section("Library") {
-        item(.all, "books.vertical")
+      Section(isExpanded: $libraryExpanded) {
+        item(.all, "books.vertical", count: s.overview.activeCount)
         item(.favorites, "star")
         item(.mostCited, "chart.bar.xaxis")
         item(.added, "calendar.badge.plus")
         item(.recent, "clock")
+        item(.untagged, "tag.slash", count: s.overview.untagged.count)
         item(.trash, "trash")
+      } header: {
+        Text("Library").foregroundStyle(Color.mutedInk)
       }
-      Section {
+      Section(isExpanded: $collectionsExpanded) {
         FolderTree(parent: nil)
       } header: {
         header("Collections", smart: false)
       }
-      Section {
+      Section(isExpanded: $smartExpanded) {
         ForEach(s.catalog.folders.filter { $0.rule != nil }) { folder in
           Label(folder.name, systemImage: "folder.badge.gearshape").tag(Source.folder(folder.id))
             .contextMenu { FolderActions(folder: folder) }
@@ -400,7 +418,7 @@ struct Sidebar: View {
       } header: {
         header("Smart Collections", smart: true)
       }
-      Section {
+      Section(isExpanded: $tagsExpanded) {
         if s.tags.isEmpty { Text("No tags yet").font(.caption).foregroundStyle(.secondary) }
         SidebarTags()
       } header: {
@@ -413,6 +431,19 @@ struct Sidebar: View {
             Image(systemName: "plus").foregroundStyle(Color.pine)
           }.buttonStyle(.plain).help("New Tag").accessibilityLabel("New Tag")
         }.background(TagRowMarker(.tagRoot))
+      }
+      Section(isExpanded: $venuesExpanded) {
+        SidebarVenues()
+      } header: {
+        HStack {
+          Text("Venues").foregroundStyle(Color.mutedInk)
+          Spacer()
+          Button {
+            s.panel = .venues
+          } label: {
+            Image(systemName: "slider.horizontal.3").foregroundStyle(Color.pine)
+          }.buttonStyle(.plain).help("Manage Venues").accessibilityLabel("Manage Venues")
+        }
       }
     }.listStyle(.sidebar)
       .scrollContentBackground(.hidden)

@@ -1,48 +1,46 @@
-[**Download PaperTree 1.3.0**](https://github.com/x7qiu/PaperTree/releases/download/v1.3.0/PaperTree-1.3.0-macOS-arm64.zip) · Apple Silicon · macOS 14+
+[**Download PaperTree 1.4.0**](https://github.com/x7qiu/PaperTree/releases/download/v1.4.0/PaperTree-1.4.0-macOS-arm64.zip) · Apple Silicon · macOS 14+
 
-### Write live Markdown notes
+### Browse by venue and year
 
-Press **⌘N** on a paper. Edit equations, check off tasks and paste screenshots. Switch to **Source** to see the Markdown.
+Click a venue for all its papers. Expand it to pick a year.
 
-<img src="https://raw.githubusercontent.com/x7qiu/PaperTree/v1.3.0/docs/screenshots/notes.png" width="620" alt="Live Markdown note with LaTeX, a checklist, a paper link and highlighted Python">
+<table>
+<tr>
+<td width="28%" valign="top"><img src="https://raw.githubusercontent.com/x7qiu/PaperTree/v1.4.0/docs/screenshots/venues.png" alt="Venues grouped by year with paper counts"></td>
+<td width="72%" valign="top">
+<img src="https://raw.githubusercontent.com/x7qiu/PaperTree/v1.4.0/docs/screenshots/aliases.png" alt="Three spellings of SIGCOMM grouped under one name">
+<p>PaperTree groups common conference names automatically. Use <strong>File → Manage Venues…</strong> to adjust them. Your original metadata and BibTeX stay intact.</p>
+</td>
+</tr>
+</table>
 
-Notes stay in `notes.md`. **History** restores earlier drafts. [Editor shortcuts](https://github.com/x7qiu/PaperTree/blob/v1.3.0/docs/Guide.md#write-notes)
+Type two characters in **Conference or journal** for suggestions from your library.
 
-### Find the right paper
+### Find papers that need tags
 
-Choose a search scope. Use quotes for a phrase. Try `author:Chen year:2026`.
+Open **Untagged**. Add the first tag and the paper leaves the list.
 
-![Search results with matches in titles, abstracts, notes and PDF pages](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.3.0/docs/screenshots/search.png)
+![Two papers in Untagged](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.4.0/docs/screenshots/untagged.png)
 
-### Organize tags into branches
+See paper counts beside tags. Parents count each paper once. Collapse any sidebar section and PaperTree remembers your choice.
 
-Drag a tag onto its parent. Drag left to move it back out. Scroll while dragging. Press **⌘Z** to undo.
+![PaperTree library showing counts and collapsed sidebar sections](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.4.0/docs/screenshots/library.png)
 
-![PaperTree library with a color-coded tag tree, paper details and citations](https://raw.githubusercontent.com/x7qiu/PaperTree/v1.3.0/docs/screenshots/library.png)
+### Write with more room
 
-### Review imports and back up your library
+Notes use the window width. Wrapped bullets line up with the first word. **Tab** nests a list item and **Shift+Tab** moves it back.
 
-Compare duplicates before replacing a PDF. Earlier copies keep their highlights in History.
+<img src="https://raw.githubusercontent.com/x7qiu/PaperTree/v1.4.0/docs/screenshots/appearance.png" width="464" alt="Note font size and spelling controls in Settings">
 
-**Library Settings** now checks for missing files, moves libraries and creates verified ZIP backups.
-
-<img src="https://raw.githubusercontent.com/x7qiu/PaperTree/v1.3.0/docs/screenshots/storage.png" width="570" alt="Library statistics and controls for moving and backing up a library">
-
-### Choose Light, Dark or System
-
-Use **View → Appearance**. Your choice applies across libraries on this Mac.
-
-<img src="https://raw.githubusercontent.com/x7qiu/PaperTree/v1.3.0/docs/screenshots/appearance.png" width="464" alt="Appearance settings with three previews">
+Use **⌘+** and **⌘−** to resize text. **⌘0** restores 17 px. Right-click a spelling underline for suggestions. This release also improves cursor placement and selection.
 
 *Screenshots use sample data.*
 
 ### Install or upgrade
 
-Quit PaperTree. Unzip the download and move PaperTree to Applications. The app is ad-hoc signed and has not been notarized by Apple. [macOS may block it.](https://support.apple.com/en-us/102445)
+Quit PaperTree, unzip the download and move the app to Applications. Update every Mac sharing a library before saving venue rules. The app is ad-hoc signed and has not been notarized by Apple. [macOS may block it.](https://support.apple.com/en-us/102445)
 
-The PDF search index rebuilds automatically on first launch. Full-text results and highlights appear as indexing finishes. Update all Macs that edit a shared library before using nested tags or saved search scopes.
-
-[Backup and migration guide](https://github.com/x7qiu/PaperTree/blob/v1.3.0/docs/Guide.md#manage-and-migrate-your-library) · [Full changelog](https://github.com/x7qiu/PaperTree/compare/v1.2.0...v1.3.0)
+[Organization guide](https://github.com/x7qiu/PaperTree/blob/v1.4.0/docs/Guide.md#organize-your-sidebar) · [Backup and migration](https://github.com/x7qiu/PaperTree/blob/v1.4.0/docs/Guide.md#manage-and-migrate-your-library) · [All changes](https://github.com/x7qiu/PaperTree/compare/v1.3.0...v1.4.0)
 
 <details>
 <summary>Verify the download</summary>
@@ -50,7 +48,7 @@ The PDF search index rebuilds automatically on first launch. Full-text results a
 Download the ZIP and checksum into one folder. Run this command there.
 
 ```sh
-shasum -a 256 -c PaperTree-1.3.0-macOS-arm64.zip.sha256
+shasum -a 256 -c PaperTree-1.4.0-macOS-arm64.zip.sha256
 ```
 
 </details>

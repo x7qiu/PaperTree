@@ -3,6 +3,7 @@ import SwiftUI
 
 struct PaperRow: Identifiable {
   let paper: Paper
+  let venue: String
   let citationCount: Int?
   var id: UUID { paper.id }
   var countKey: Int { citationCount ?? -1 }
@@ -28,7 +29,9 @@ struct PaperList: View {
       ? visible.sorted { $0.added > $1.added } : visible
     return PaperRow.ordered(
       papers.map {
-        PaperRow(paper: $0, citationCount: s.citations[$0.id]?.work.count)
+        PaperRow(
+          paper: $0, venue: s.overview.venue(for: $0), citationCount: s.citations[$0.id]?.work.count
+        )
       }, by: sort)
   }
 
@@ -60,7 +63,9 @@ struct PaperList: View {
         }.width(min: 150, ideal: 206)
         TableColumn("First Author", value: \.paper.first).width(min: 72, ideal: 88)
         TableColumn("Year", value: \.paper.year).width(min: 38, ideal: 40, max: 62)
-        TableColumn("Venue", value: \.paper.venue).width(min: 48, ideal: 65)
+        TableColumn("Venue", value: \.venue) { row in
+          Text(verbatim: row.venue).lineLimit(1).help(row.paper.venue)
+        }.width(min: 48, ideal: 76)
         TableColumn("Tags", value: \.paper.tagText) { row in
           PaperTagsCell(tags: row.paper.displayTags, selected: s.selection.contains(row.id))
             .environmentObject(s)
@@ -233,6 +238,8 @@ struct EmptyLibrary: View {
           Button("Search Everything") { s.filter.scope = .everything }
         }
         Button("Clear Filters") { s.filter = Filter() }
+      } else if s.source == .untagged {
+        Text("All active papers have tags.").foregroundStyle(.secondary)
       } else if s.source != .trash {
         Text("Select papers in All Papers and use the actions menu to organize them.")
           .foregroundStyle(.secondary).multilineTextAlignment(.center)

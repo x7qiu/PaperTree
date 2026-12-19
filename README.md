@@ -13,6 +13,28 @@
 
 Drop in PDFs or BibTeX. Add one paper to several collections. Double-click to read and highlight it in your PDF viewer.
 
+## Browse by venue and year
+
+Expand **Venues**. Click a conference or journal for all years. Pick a year to narrow the list.
+
+<table>
+<tr>
+<td width="28%" valign="top"><img src="docs/screenshots/venues.png" alt="IMC and SIGCOMM expanded into publication years with paper counts"></td>
+<td width="72%" valign="top">
+<img src="docs/screenshots/aliases.png" alt="Manage Venues groups three saved spellings under SIGCOMM">
+<p>Open <strong>File → Manage Venues…</strong> to group different spellings. Original metadata and BibTeX stay intact.</p>
+</td>
+</tr>
+</table>
+
+## Clear your untagged papers
+
+Click **Untagged**. Drag a tag onto a paper. It leaves this list as soon as it has a tag.
+
+![Untagged showing two papers awaiting their first tag](docs/screenshots/untagged.png)
+
+Click a sidebar heading to collapse it. PaperTree remembers your sections on this Mac. [Organization guide](docs/Guide.md#organize-your-sidebar)
+
 ## Write in live Markdown
 
 Select a paper and press **⌘N**. Click an equation to edit its LaTeX. Check off tasks as you read.
@@ -30,7 +52,7 @@ Select a paper and press **⌘N**. Click an equation to edit its LaTeX. Check of
 </tr>
 </table>
 
-Paste screenshots. ⌘-click a paper link to open its notes. Switch modes without losing undo history.
+Paste screenshots. ⌘-click a paper link to open its notes. Use **Tab** and **Shift+Tab** to move list items. Adjust text size with **⌘+** and **⌘−**.
 
 Notes autosave as <code>notes.md</code>. Restore earlier versions from **History**. [Editing shortcuts](docs/Guide.md#write-notes)
 
@@ -44,7 +66,7 @@ Title matches come first. PDF matches show page numbers. Save a filter as a Smar
 
 ## Build a tag tree
 
-Drag one tag onto another to nest it. Drag left to move it back to the top level. Click a parent to include its subtags.
+Drag one tag onto another to nest it. Drag left to move it back to the top level. Parent counts include each paper once, even across multiple subtags.
 
 <table>
 <tr>
@@ -87,7 +109,7 @@ Moving to another Mac? Unzip the backup. Choose **File → Choose Library…** a
 
 ## Choose your appearance
 
-Use **View → Appearance** to follow macOS or choose Light or Dark. Your choice stays on this Mac.
+Choose Light, Dark or System in **View → Appearance**. Open **PaperTree → Settings…** for note size and spellcheck.
 
 <p align="center"><img src="docs/screenshots/appearance.png" width="464" alt="PaperTree appearance settings with System, Light and Dark previews"></p>
 
@@ -99,7 +121,7 @@ Requires macOS 14+ on Apple Silicon. Unzip the [latest release](https://github.c
 
 The app is ad-hoc signed. Apple has not notarized it. [macOS may block it.](https://support.apple.com/en-us/102445)
 
-Upgrading? Allow the local PDF index to rebuild once. [Library and backup guide](docs/Guide.md#manage-and-migrate-your-library)
+Upgrading? Update all Macs sharing a library before saving custom venue names. [Library and backup guide](docs/Guide.md#manage-and-migrate-your-library)
 
 ## Development
 

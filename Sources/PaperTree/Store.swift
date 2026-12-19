@@ -3,7 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Source: Hashable {
-  case all, favorites, recent, added, mostCited, trash
+  case all, favorites, recent, added, mostCited, untagged, trash
+  case venue(String, year: String?)
   case folder(UUID)
   case tag(String)
   var fixedTitle: String {
@@ -14,6 +15,8 @@ enum Source: Hashable {
     case .recent: "Recently Opened"
     case .mostCited: "Most Cited"
     case .trash: "Trash"
+    case .untagged: "Untagged"
+    case .venue: "Venues"
     case .tag(let t): t
     case .folder: "Collection"
     }
@@ -23,16 +26,26 @@ enum Panel: Identifiable {
   case edit(Paper)
   case folder(Folder)
   case citations(UUID, CitationDirection)
-  case tags, preferences
+  case tags, preferences, venues
   case libraryTag(String, deleting: Bool)
   case arrangeTag(name: String?, parent: String?)
   var id: String { String(describing: self) }
 }
 
 @MainActor final class Store: ObservableObject {
-  @Published var papers = [UUID: Paper]()
+  private var cachedOverview: LibraryOverview?
+  var overview: LibraryOverview {
+    if let cachedOverview { return cachedOverview }
+    let value = LibraryOverview(papers: papers, catalog: catalog)
+    cachedOverview = value
+    return value
+  }
+  @Published var papers = [UUID: Paper]() { didSet { cachedOverview = nil } }
   @Published var catalog = Catalog() {
-    didSet { if oldValue.folders != catalog.folders { requestSearch() } }
+    didSet {
+      cachedOverview = nil
+      if oldValue.folders != catalog.folders { requestSearch() }
+    }
   }
   @Published var source: Source? = .all {
     didSet {
@@ -80,17 +93,16 @@ enum Panel: Identifiable {
     if case .folder(let id) = source { return catalog.folders.first { $0.id == id } }
     return nil
   }
-  var title: String { current?.name ?? source?.fixedTitle ?? "All Papers" }
-  var tags: [String] {
-    var unique = [String: String]()
-    for p in papers.values where !p.trashed {
-      for tag in p.tags { unique[tag.canonical] = min(unique[tag.canonical] ?? tag, tag) }
+  var title: String {
+    if case .venue(let key, let year) = source,
+      let venue = overview.venues.first(where: { $0.id == key })
+    {
+      return venue.label + (year.map { " · " + VenueGroup.yearLabel($0) } ?? "")
     }
-    if let nodes = catalog.tagNodes {
-      for (key, node) in nodes { unique[key] = node.name }
-    }
-    return Array(unique.values).alphabetizedTags
+    return current?.name ?? source?.fixedTitle ?? "All Papers"
   }
+  var tags: [String] { overview.tags }
+  private var indexedAliases: [String: String]?
   private var reader: SearchReader?
   private var searchTask: Task<Void, Never>?
   private var completedRevision = -1
@@ -141,20 +153,31 @@ enum Panel: Identifiable {
   var visible: [Paper] {
     let f = current
     let descendants = f.map { catalog.descendants(of: $0.id) } ?? []
-    let tagKeys: Set<String>
-    if case .tag(let tag) = source { tagKeys = catalog.tagBranch(tag) } else { tagKeys = [] }
+    let libraryInfo = overview
+    let tagMembers: Set<UUID>
+    if case .tag(let tag) = source {
+      tagMembers = libraryInfo.tagMembers[tag.canonical] ?? []
+    } else {
+      tagMembers = []
+    }
     let search = hits.map { Set($0.keys) }
     let smart = smartHits.map { Set($0.keys) }
     let result = papers.values.filter { p in
-      guard p.trashed == (source == .trash), filter.includes(p, matching: search) else {
+      guard p.trashed == (source == .trash),
+        filter.includes(p, matching: search, displayVenue: libraryInfo.venue(for: p))
+      else {
         return false
       }
       switch source {
       case .folder:
-        if let rule = f?.rule { return rule.includes(p, matching: smart) }
+        if let rule = f?.rule {
+          return rule.includes(p, matching: smart, displayVenue: libraryInfo.venue(for: p))
+        }
         return !p.collections.isDisjoint(with: descendants)
       case .favorites: return p.favorite
-      case .tag: return p.tags.contains { tagKeys.contains($0.canonical) }
+      case .tag: return tagMembers.contains(p.id)
+      case .untagged: return libraryInfo.untagged.contains(p.id)
+      case .venue(let key, let year): return libraryInfo.matches(p, venue: key, year: year)
       case .recent: return p.opened != nil
       default: return true
       }
@@ -300,6 +323,7 @@ enum Panel: Identifiable {
         catalog = try JSONDecoder().decode(Catalog.self, from: data)
         catalogData = data
       }
+      let regroup = indexedAliases != catalog.venueAliases
       let ids = Set(try lib.list())
       for id in Set(papers.keys).subtracting(ids) {
         citations[id] = nil
@@ -316,7 +340,7 @@ enum Panel: Identifiable {
           let n = lib.stamp(lib.notes(id))
           if m == 0 { continue }
           let old = stamps[id] ?? [-1, -1, -1]
-          let changed = force || old[0] != m || old[1] != n
+          let changed = force || regroup || old[0] != m || old[1] != n
           if changed {
             let (p, data) = try lib.loadPaper(id)
             if papers[id]?.citationFingerprint != p.citationFingerprint {
@@ -339,6 +363,14 @@ enum Panel: Identifiable {
           if old[1] != n { refreshID += 1 }
         } catch { warnings.append(error.localizedDescription) }
       }
+      indexedAliases = catalog.venueAliases
+      if case .venue(let key, let year) = source {
+        if let group = overview.venues.first(where: { $0.id == key }) {
+          if let year, group.yearCounts[year] == nil { source = .venue(key, year: nil) }
+        } else {
+          source = .all
+        }
+      }
       requestSearch(indexChanged: true)
       processPDFs()
     } catch { warnings.append(error.localizedDescription) }
@@ -356,7 +388,7 @@ enum Panel: Identifiable {
   func reindex(_ p: Paper) throws {
     guard let lib = library else { return }
     let notes = String(decoding: try lib.read(lib.notes(p.id)) ?? Data(), as: UTF8.self)
-    try index?.update(p, notes: notes)
+    try index?.update(p, notes: notes, displayVenue: catalog.venueName(p.venue))
     let hasNotes = !notes.clean.isEmpty
     if papersWithNotes.contains(p.id) != hasNotes {
       if hasNotes { papersWithNotes.insert(p.id) } else { papersWithNotes.remove(p.id) }
@@ -474,6 +506,7 @@ enum Panel: Identifiable {
     do {
       catalogData = try lib.write(copy, to: lib.settings, expected: catalogData)
       catalog = copy
+      if indexedAliases != copy.venueAliases { refresh() }
       return true
     } catch {
       message = error.localizedDescription

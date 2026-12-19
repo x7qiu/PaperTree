@@ -11,19 +11,40 @@ When the paper list narrows, **Import** becomes a plus icon and **Refresh Citati
 Open **PaperTree**. PaperTree creates a library in **Documents/PaperTree Library** by default. To start with a different folder, choose **File → Choose Library** before importing. Choose a dedicated folder. The app never moves an existing library when you switch.
 
 1. Drop PDF or UTF-8 BibTeX files on the main pane, or use ⌘I. PaperTree copies PDFs. Your source files stay in place.
-2. Select a paper and choose **Edit** to correct metadata, set a citation key, or link related papers. Separate authors with semicolons. A BibTeX record without a PDF has an **Attach PDF** action.
+2. Select a paper and choose **Edit** to correct metadata, set a citation key, or link related papers. Separate authors with semicolons. In **Conference or journal**, type two characters to see suggestions from other active papers. Choose a suggestion or type a new name. A BibTeX record without a PDF has an **Attach PDF** action.
 3. Double-click a PDF row or press ⌘O to read the library copy with the Mac’s default PDF app. Choose the default in Finder’s Get Info → Open with. Save highlights into that PDF. PaperTree periodically reindexes changed files and shows embedded text annotations in the inspector. Text selection depends on the PDF’s text layer and annotation geometry. There is no OCR or support for viewer-private annotation databases.
 4. Create nested collections from the sidebar. Use a selection’s context menu to toggle memberships, manage tags, rename PDFs, or export BibTeX. Removing a collection preserves papers and promotes its children. Trash is reversible and keeps all files on disk.
 5. Use ⌘F to [search papers and notes](#search-papers-and-notes). Filter by year range, any comma-separated venue substring, and all specified tags. A smart collection evaluates a saved filter over the whole active library. Recent lists show the latest 50 items.
 6. Press ⌘N with a paper selected to open its notes. Write Markdown, paste a screenshot, insert a template, link another paper, or insert the current PDF annotations. The [Live Editor](#write-notes) displays formatted Markdown as you type. History restores past note snapshots. Changes save after a short pause and when the window loses focus.
 7. ⌘T edits the tags assigned to the selected papers. ⇧⌘C copies BibTeX. The context menu also copies a single key. The importer handles ordinary braced, quoted and numeric fields. It does not expand BibTeX macros or resolve cross-references.
 
+## Organize your sidebar
+
+Click **Library**, **Collections**, **Smart Collections**, **Tags** or **Venues** to collapse or reopen a section. PaperTree remembers these choices on this Mac. The sidebar totals always cover the active library. The number above the paper list reflects the current search and filters.
+
+**Untagged** shows papers with no assigned tags. Add a tag by dragging, or select several papers and press ⌘T. They leave the list automatically. A parent tag counts a paper once even if it has several tags in that branch. Papers in Trash are excluded.
+
+### Venues and years
+
+Click a venue to see all its papers. Use the chevron beside it to show years, newest first. **No venue** and **Unknown year** help you find incomplete records. The year comes from the paper’s Year field.
+
+PaperTree groups familiar spellings like **ACM SIGCOMM** and **SIGCOMM** under one name. It recognizes a built-in set of conference names and common publication-year variants. Other names remain separate unless you group them. Hover over a venue in the paper list to see the original.
+
+1. Choose **File → Manage Venues…** or click the sliders beside **Venues**.
+2. Search for a saved venue or display name. Enter the same **Display as** name on any rows that belong together.
+3. Click **Save**. To undo a rule, open the row’s **…** menu and choose **Use Automatic Name**. Choose **Use Original Name** to keep a spelling separate from an automatic group.
+
+The paper list, details and venue tree use display names. Search and Smart Collection venue filters can match both original and display names. Edit Details still shows the original text. BibTeX, filenames and PDF files are unchanged. Custom rules live in `Library.json` and travel with your library. Update every Mac to 1.4 or later before editing shared library settings.
+
 ## Write notes
 
 Select a paper and press **⌘N**. The Live Editor displays headings, emphasis, quotes, lists, tables, local images, math and fenced code in place. Click inside formatted text to edit its Markdown. Click a rendered equation, image or table to reveal its source. Move the cursor outside it to see the result.
 
+- The default note font size is 17 px. Use **⌘+** and **⌘−** in a note or choose **PaperTree → Settings… → Notes → Font size** (12–32 px). **⌘0** resets the size. The preference applies to Live Editor and Source across libraries on this Mac.
 - **Source** shows the same note with all Markdown visible. Switch back to **Live Editor** without losing your selection or undo history.
 - Use **⌘B** for bold, **⌘I** for italics, and **⌘K** for a link. **⌘Z** undoes an edit and **⇧⌘Z** redoes it. In the library, ⌘I still imports papers.
+- Start a new line with `- ` to begin a bullet, even immediately after a paragraph. Press **Tab** anywhere in an item to nest it under its previous sibling. **Shift+Tab** moves it up one level. Select several sibling items to move them together. Children and continuation lines move with each item. Press **⌘Z** to undo. Live Editor lines up wrapped text under the first word. A lone dash keeps the preceding paragraph in body text. Use `---` directly below text for an underlined heading.
+- Right-click a red underline for macOS spelling suggestions. **Ignore Spelling** skips the word while that note is open. **Learn Spelling** adds it to your Mac’s dictionary. Code, math and link destinations are excluded. Turn checking on or off in **PaperTree → Settings… → Notes**.
 - Type `- [ ]` followed by a space and some text to create a task. Click the box to toggle it. Return continues a list.
 - Use `$x^2$` for inline math or `$$x^2$$` for display math. The editor also accepts `\(...\)` and `\[...\]`.
 - Start a fenced code block with three backticks and a language such as `python`, `swift`, `js`, `ts`, `c++`, `rust`, `go`, `json` or `bash`. End it with three backticks.
@@ -133,7 +154,7 @@ Before a move or backup, save and close PDFs, finish note edits and let any clou
 
 ## Data, privacy and Google Drive
 
-* Each paper has a stable directory under `Papers/<UUID>/` containing metadata.json, the optional PDF, notes.md when edited, and Images when needed. Library.json stores collection definitions and preferences after your first change. Preserve History directories. They contain previous JSON and Markdown revisions, including deleted text, and grow with editing.
+* Each paper has a stable directory under `Papers/<UUID>/` containing metadata.json, the optional PDF, notes.md when edited, and Images when needed. Library.json stores collections, tag relationships, venue names and library preferences after your first change. Preserve History directories. They contain previous JSON and Markdown revisions, including deleted text, and grow with editing.
 * Keep the SQLite search index under Application Support/PaperTree local. A second Mac builds its own index. ⇧⌘R refreshes the library and reprocesses PDF text. Allow time for initial indexing.
 * For Google Drive, **mirror** a dedicated folder and use Choose Library on both Macs. To relocate an existing library, back it up and use **Move Library…** to select a mirrored destination. Let Drive finish before choosing the new folder on another Mac. File transfers and sync status are managed by Drive. The app works offline with locally available files.
 * Let sync finish before switching Macs. Avoid editing the same files concurrently. PaperTree checks for intervening local changes before writing, preserves metadata and Markdown snapshots under History, and warns about detected conflicts. To recover JSON, quit on both Macs, back up the library, inspect the relevant History folder, copy the desired revision over its corresponding file, and sync before reopening. Cloud conflicts can arrive after either Mac saves. There is no automatic cross-device merge. PaperTree saves previous PDFs during import replacement. Recovering edits made directly in a PDF viewer depends on the viewer or storage provider. Keep independent backups.

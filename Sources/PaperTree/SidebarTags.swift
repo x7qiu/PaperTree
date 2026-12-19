@@ -12,7 +12,7 @@ struct SidebarTags: View {
     ForEach(rows) { row in
       HStack(spacing: 6) {
         if row.hasChildren {
-          TagDisclosure(tag: row.name, collapsed: collapsed.contains(row.id)) {
+          SidebarDisclosure(name: row.name, collapsed: collapsed.contains(row.id)) {
             if !collapsed.insert(row.id).inserted { collapsed.remove(row.id) }
           }.frame(width: 16, height: 22)
         } else {
@@ -20,6 +20,8 @@ struct SidebarTags: View {
         }
         Circle().fill(s.color(row.name)).frame(width: 9, height: 9)
         Text(verbatim: row.name).lineLimit(1).truncationMode(.tail)
+        Spacer(minLength: 3)
+        SidebarCount(count: s.overview.tagMembers[row.id]?.count ?? 0)
       }
       .padding(.leading, CGFloat(row.depth) * 12)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -45,8 +47,8 @@ struct SidebarTags: View {
 
 // Let the disclosure button handle its own click instead of forwarding it
 // to the list's row selection.
-private struct TagDisclosure: NSViewRepresentable {
-  let tag: String
+struct SidebarDisclosure: NSViewRepresentable {
+  let name: String
   let collapsed: Bool
   let toggle: () -> Void
 
@@ -70,7 +72,7 @@ private struct TagDisclosure: NSViewRepresentable {
     button.toggle = toggle
     button.image = NSImage(
       systemSymbolName: collapsed ? "chevron.right" : "chevron.down", accessibilityDescription: nil)
-    button.setAccessibilityLabel((collapsed ? "Expand " : "Collapse ") + tag)
+    button.setAccessibilityLabel((collapsed ? "Expand " : "Collapse ") + name)
   }
 }
 

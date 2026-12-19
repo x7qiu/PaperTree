@@ -5,6 +5,9 @@ import { HighlightStyle, syntaxHighlighting } from "@codemirror/language"
 import { tags } from "@lezer/highlight"
 import { language, format } from "./markdown.mjs"
 import { live } from "./decorations.mjs"
+import { listTab } from "./lists.mjs"
+import { caretRepair } from "./caret.mjs"
+import { spellcheck } from "./spelling.mjs"
 
 const send = (body) => window.webkit.messageHandlers.notes.postMessage(body)
 const style = HighlightStyle.define([
@@ -16,11 +19,12 @@ const style = HighlightStyle.define([
   { tag: [tags.processingInstruction, tags.meta], class: "token-meta" },
 ])
 const mode = new Compartment(),
+  spelling = new Compartment(),
   editing = new Compartment()
 const presentation = (source) =>
   source
     ? EditorView.editorAttributes.of({ class: "source" })
-    : [live, EditorView.editorAttributes.of({ class: "live" })]
+    : [live, keymap.of([listTab]), EditorView.editorAttributes.of({ class: "live" })]
 const permission = (enabled) => [EditorState.readOnly.of(!enabled), EditorView.editable.of(enabled)]
 
 let view, generation
@@ -74,7 +78,7 @@ const handlers = EditorView.domEventHandlers({
   },
 })
 
-function load({ text, source, enabled, version }) {
+function load({ text, source, enabled, version, checkSpelling }) {
   generation = version
   const state = EditorState.create({
     doc: text,
@@ -85,13 +89,15 @@ function load({ text, source, enabled, version }) {
       syntaxHighlighting(style),
       EditorView.contentAttributes.of({
         "aria-label": "Paper notes",
+        spellcheck: "false",
         autocorrect: "off",
         autocapitalize: "off",
-        spellcheck: "false",
       }),
       mode.of(presentation(source)),
+      spelling.of(checkSpelling ? spellcheck : []),
       editing.of(permission(enabled)),
       placeholder("Write a note…"),
+      caretRepair,
       handlers,
       keymap.of([
         { key: "Mod-b", run: () => command("bold") },
@@ -112,12 +118,23 @@ function load({ text, source, enabled, version }) {
   if (enabled) view.focus()
 }
 
-function configure({ source, enabled }) {
+function configure({ source, enabled, checkSpelling }) {
   view.dispatch({
-    effects: [mode.reconfigure(presentation(source)), editing.reconfigure(permission(enabled))],
+    effects: [
+      mode.reconfigure(presentation(source)),
+      editing.reconfigure(permission(enabled)),
+      spelling.reconfigure(checkSpelling ? spellcheck : []),
+    ],
     annotations: Transaction.addToHistory.of(false),
     scrollIntoView: true,
   })
   if (enabled) view.focus()
 }
-window.paperTree = { load, configure, command }
+function correct(word, replacement) {
+  view?.plugin(spellcheck)?.correct(word, replacement)
+}
+function setFontSize(size) {
+  document.documentElement.style.setProperty("--note-size", size + "px")
+  view?.requestMeasure()
+}
+window.paperTree = { load, configure, command, correct, setFontSize }

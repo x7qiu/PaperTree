@@ -60,8 +60,21 @@ const math = {
   ],
 }
 
+// End the paragraph before a lone dash can turn it into a Setext heading.
+// Let the normal list parser handle indentation, continuation and tasks.
+const pendingBullet = {
+  parseBlock: [
+    {
+      name: "PendingBullet",
+      endLeaf(_cx, line) {
+        return line.next === 45 && line.skipSpace(line.pos + 1) === line.text.length
+      },
+    },
+  ],
+}
+
 export const language = markdown({
-  extensions: [GFM, math],
+  extensions: [GFM, math, pendingBullet],
   completeHTMLTags: false,
   codeLanguages: (name) => languages.get(name.toLowerCase()) || null,
 })

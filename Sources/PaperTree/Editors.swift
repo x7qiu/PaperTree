@@ -95,6 +95,39 @@ struct FolderEditor: View {
     }.frame(width: 440, height: f.rule == nil ? 270 : 405)
   }
 }
+private struct VenueField: View {
+  @EnvironmentObject private var store: Store
+  @Binding var venue: String
+  let paperID: UUID
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    let field = TextField("Conference or journal", text: $venue).focused($focused)
+    let suggestions =
+      focused ? venueSuggestions(for: venue, in: store.papers, excluding: paperID) : []
+    if #available(macOS 15, *) {
+      field.textInputSuggestions(suggestions, id: \.self) { name in
+        Text(verbatim: name).textInputCompletion(name)
+      }
+    } else {
+      field
+      if !suggestions.isEmpty {
+        VStack(alignment: .leading, spacing: 6) {
+          ForEach(suggestions, id: \.self) { name in
+            Button {
+              venue = name
+              focused = false
+            } label: {
+              Text(verbatim: name).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(Color.pine)
+          }
+        }
+      }
+    }
+  }
+}
+
 struct EditPaper: View {
   @EnvironmentObject var s: Store
   let original: Paper
@@ -119,7 +152,11 @@ struct EditPaper: View {
             "Authors", text: $p.authors, prompt: Text("Separate authors with semicolons"),
             axis: .vertical)
           TextField("Year", text: $p.year)
-          TextField("Conference or journal", text: $p.venue)
+          VenueField(venue: $p.venue, paperID: p.id)
+          if s.catalog.venueName(p.venue) != p.venue.clean {
+            LabeledContent("Grouped under", value: s.catalog.venueName(p.venue)).font(.caption)
+              .foregroundStyle(Color.mutedInk)
+          }
           Picker(
             "Publication type",
             selection: Binding(
