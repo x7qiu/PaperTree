@@ -6,7 +6,8 @@
   Organize research papers on your Mac. Search inside PDFs. Write live Markdown notes.<br>
   <a href="https://github.com/x7qiu/PaperTree/releases/latest"><strong>Download for Apple Silicon</strong></a> ·
   <a href="docs/Guide.md">User guide</a> ·
-  <a href="#development">Build from source</a>
+  <a href="#development">Build from source</a> ·
+  <a href="android/README.md">Android reader (personal build)</a>
 </p>
 
 ![PaperTree library with nested tags, citation counts, notes, highlights and the selected paper’s abstract](docs/screenshots/library.png)

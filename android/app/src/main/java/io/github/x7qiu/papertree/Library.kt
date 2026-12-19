@@ -1,0 +1,235 @@
+package io.github.x7qiu.papertree
+
+import androidx.room.*
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class CloudFile(
+    val id: String,
+    val name: String,
+    val folder: Boolean,
+    val revision: String = "",
+    val sha256: String = "",
+)
+
+interface ReadSource {
+    fun children(parent: String): List<CloudFile>
+
+    fun read(file: CloudFile, target: java.io.OutputStream, permitted: () -> Boolean = { true })
+}
+
+fun ReadSource.text(file: CloudFile?) =
+    if (file == null) ""
+    else java.io.ByteArrayOutputStream().apply { read(file, this) }.toString("UTF-8")
+
+fun List<CloudFile>.named(name: String): CloudFile? {
+    val found = filter { it.name == name }
+    require(found.size <= 1) { "Multiple files named $name. Resolve the duplicate on the Mac." }
+    return found.firstOrNull()
+}
+
+private fun JSONArray?.strings() = List(this?.length() ?: 0) { this!!.getString(it) }
+
+private fun JSONObject?.entries(): Map<String, String> =
+    this?.keys()?.asSequence()?.associateWith { getString(it) }.orEmpty()
+
+data class Catalog(
+    val folders: Map<String, String>,
+    val aliases: Map<String, String>,
+    val parents: Map<String, String>,
+) {
+    fun parse(
+        folder: String,
+        json: String,
+        notes: String,
+        files: List<CloudFile>,
+        root: String,
+    ): Paper {
+        val m = JSONObject(json)
+        val id = m.getString("id")
+        require(UUID.fromString(id).toString().equals(folder, true) && id.equals(folder, true))
+        val filename = m.optString("file")
+        require(filename.isEmpty() || (filename.endsWith(".pdf", true) && '/' !in filename))
+        val pdf = if (filename.isEmpty()) null else files.named(filename)?.takeUnless { it.folder }
+        val venue = m.optString("venue")
+        val tags = m.optJSONArray("tags").strings().distinct().sortedBy { it.lowercase() }
+        val ancestorTags = mutableSetOf<String>()
+        tags.forEach { tag ->
+            var parent = parents[tag.lowercase()]
+            while (parent != null && ancestorTags.add(parent)) parent = parents[parent.lowercase()]
+        }
+        return Paper(
+            key = "$root:${id.lowercase()}",
+            root = root,
+            title = m.optString("title").ifBlank { "Untitled" },
+            authors = m.optString("authors"),
+            year = m.optString("year"),
+            venue = venue,
+            displayVenue = aliases[venue.lowercase()] ?: venue,
+            summary = m.optString("abstract"),
+            tags = tags.joinToString("\n"),
+            ancestors = ancestorTags.joinToString("\n"),
+            collections =
+                m.optJSONArray("collections")
+                    .strings()
+                    .mapNotNull { folders[it.lowercase()] }
+                    .joinToString("\n"),
+            notes = notes,
+            hidden = m.optBoolean("trashed"),
+            pdfId = pdf?.id.orEmpty(),
+            pdfName = filename,
+            revision = pdf?.revision.orEmpty(),
+            sha = pdf?.sha256.orEmpty(),
+        )
+    }
+
+    companion object {
+        fun from(raw: String): Catalog {
+            val obj = JSONObject(raw.ifBlank { "{}" })
+            val folders = mutableMapOf<String, String>()
+            val list = obj.optJSONArray("folders")
+            for (i in 0 until (list?.length() ?: 0)) {
+                val f = list!!.getJSONObject(i)
+                folders[f.getString("id").lowercase()] = f.getString("name")
+            }
+            val parents = mutableMapOf<String, String>()
+            val tags = obj.optJSONObject("tagNodes")
+            tags?.keys()?.forEach { key ->
+                val node = tags.getJSONObject(key)
+                node
+                    .optString("parent")
+                    .takeIf { !node.isNull("parent") && it.isNotBlank() }
+                    ?.let {
+                        parents[node.getString("name").lowercase()] =
+                            tags.optJSONObject(it)?.optString("name") ?: it
+                    }
+            }
+            return Catalog(
+                folders,
+                obj.optJSONObject("venueAliases").entries().mapKeys { it.key.lowercase() },
+                parents,
+            )
+        }
+    }
+}
+
+@Entity
+data class Paper(
+    @PrimaryKey val key: String,
+    val root: String,
+    val title: String,
+    val authors: String = "",
+    val year: String = "",
+    val venue: String = "",
+    val displayVenue: String = "",
+    val summary: String = "",
+    val tags: String = "",
+    val ancestors: String = "",
+    val collections: String = "",
+    val notes: String = "",
+    val hidden: Boolean = false,
+    val pdfId: String = "",
+    val pdfName: String = "",
+    val revision: String = "",
+    val sha: String = "",
+    val stamp: String = "",
+) {
+    fun metadata() =
+        listOf(title, authors, year, venue, displayVenue, summary, tags, ancestors, collections)
+            .joinToString(" ")
+
+    fun file() = CloudFile(pdfId, pdfName, false, revision, sha)
+
+    fun version() = "$pdfId:$revision"
+}
+
+@Entity
+data class Download(
+    @PrimaryKey val paperKey: String,
+    val path: String,
+    val version: String,
+    val count: Int,
+)
+
+@Entity data class Progress(@PrimaryKey val paperKey: String, val page: Int, val opened: Long)
+
+@Fts4(tokenizer = FtsOptions.TOKENIZER_UNICODE61)
+@Entity
+data class Passage(val paperKey: String, val position: Int, val kind: String, val body: String)
+
+data class Hit(val paperKey: String, val position: Int, val kind: String, val body: String)
+
+fun searchExpression(input: String): String =
+    Regex("[\\p{L}\\p{N}]+").findAll(input).take(16).joinToString(" ") { "\"" + it.value + "*\"" }
+
+@Dao
+interface LibraryDao {
+    @Query("SELECT * FROM Paper WHERE root=:root AND hidden=0 ORDER BY title COLLATE NOCASE")
+    fun visible(root: String): kotlinx.coroutines.flow.Flow<List<Paper>>
+
+    @Query("SELECT * FROM Paper WHERE root=:root") fun records(root: String): List<Paper>
+
+    @Query("SELECT * FROM Paper WHERE `key`=:key") fun record(key: String): Paper?
+
+    @Query("SELECT * FROM Download") fun downloads(): kotlinx.coroutines.flow.Flow<List<Download>>
+
+    @Query("SELECT * FROM Download WHERE paperKey=:key") fun download(key: String): Download?
+
+    @Query("SELECT * FROM Progress ORDER BY opened DESC")
+    fun progress(): kotlinx.coroutines.flow.Flow<List<Progress>>
+
+    @Query("SELECT * FROM Progress WHERE paperKey=:key") fun last(key: String): Progress?
+
+    @Query(
+        "SELECT paperKey,position,kind,substr(body,1,160) AS body FROM Passage WHERE body MATCH :expr AND (:scope='' OR kind=:scope) ORDER BY position"
+    )
+    fun matches(expr: String, scope: String): kotlinx.coroutines.flow.Flow<List<Hit>>
+
+    @Query("DELETE FROM Passage WHERE paperKey=:key AND position=0") fun clearDetails(key: String)
+
+    @Query("DELETE FROM Passage WHERE paperKey=:key AND position>0") fun clearPages(key: String)
+
+    @Query("DELETE FROM Download WHERE paperKey=:key") fun forget(key: String)
+
+    @Query("UPDATE Paper SET hidden=1 WHERE `key`=:key") fun hide(key: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun save(paper: Paper)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun save(download: Download)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun save(progress: Progress)
+
+    @Insert fun index(rows: List<Passage>)
+
+    @Transaction
+    fun update(p: Paper) {
+        save(p)
+        clearDetails(p.key)
+        if (!p.hidden)
+            index(
+                listOf(
+                    Passage(p.key, 0, "Details", p.metadata()),
+                    Passage(p.key, 0, "Notes", p.notes),
+                )
+            )
+    }
+
+    @Transaction
+    fun replace(d: Download, rows: List<Passage>) {
+        clearPages(d.paperKey)
+        index(rows)
+        save(d)
+    }
+
+    @Transaction
+    fun remove(key: String) {
+        clearPages(key)
+        forget(key)
+    }
+}
+
+@Database(entities = [Paper::class, Download::class, Progress::class, Passage::class], version = 1)
+abstract class LibraryDb : RoomDatabase() {
+    abstract fun dao(): LibraryDao
+}

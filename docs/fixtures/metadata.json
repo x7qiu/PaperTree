@@ -1,0 +1,9 @@
+{
+  "id": "46626C1A-6035-41E8-8BE5-A8B50FC12345",
+  "title": "Paper", "authors": "Casey Example; Sam Example",
+  "year": "2024", "venue": "Symposium", "abstract": "Find this",
+  "tags": ["TCP","DNS"], "collections": ["025416C2-953A-4E82-9BD5-A25189B20C92"],
+  "file": "Revised Paper.pdf", "doi": "", "arxiv": "", "key": "Example2024",
+  "related": [], "favorite": false, "trashed": false,
+  "added": 707000000, "hash": "", "unknown": 123
+}

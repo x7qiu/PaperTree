@@ -1,0 +1,6 @@
+{
+  "folders": [{"id":"025416C2-953A-4E82-9BD5-A25189B20C92","name":"Reading"}],
+  "tagNodes": {"tcp":{"name":"TCP","parent":"networks"},"networks":{"name":"Networks"}},
+  "venueAliases": {"Symposium":"NSDI"},
+  "colors": {}, "template": "", "naming": "{title}", "lookup": false
+}

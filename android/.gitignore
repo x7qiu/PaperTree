@@ -1,0 +1,17 @@
+/.gradle/
+/.idea/
+**/build/
+**/.kotlin/
+local.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+*.iml
+*.properties.local
+keystore.properties
+google-services.json
+*.pem
+*.p8
+*.pfx
+*.credentials.json

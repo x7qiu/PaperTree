@@ -1,0 +1,259 @@
+package io.github.x7qiu.papertree
+
+import android.app.Application
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.room.Room
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import java.io.File
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+data class OpenPaper(val paper: Paper, val download: Download, val page: Int)
+
+data class FolderScreen(val path: List<CloudFile>, val folders: List<CloudFile>)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ReaderModel(app: Application) : AndroidViewModel(app) {
+    private val prefs = app.getSharedPreferences("settings", 0)
+    private val network = requireNotNull(app.getSystemService(ConnectivityManager::class.java))
+    val files = File(app.noBackupFilesDir, "reader")
+    private val db = Room.databaseBuilder(app, LibraryDb::class.java, "reader.db").build()
+    private val dao = db.dao()
+    private val sync = Synchronizer(dao, files)
+    private val jobs = Mutex()
+    private val root = MutableStateFlow(prefs.getString("root", "").orEmpty())
+    val rootId = root.asStateFlow()
+    val papers = root.flatMapLatest { dao.visible(it) }
+    val downloads = dao.downloads()
+    val recent = dao.progress()
+    val googleRoot = CloudFile("root", "My Drive", true)
+    var folder by mutableStateOf<FolderScreen?>(null)
+    var open by mutableStateOf<OpenPaper?>(null)
+    var updatingKey by mutableStateOf<String?>(null)
+        private set
+
+    var refreshing by mutableStateOf(false)
+        private set
+
+    var busy by mutableStateOf("")
+    var message by mutableStateOf("")
+    var needsLogin by mutableStateOf(false)
+    @Volatile var foreground = false
+    private var client: Drive? = null
+    var query by mutableStateOf("")
+    var scope by mutableStateOf("")
+    var filter by mutableStateOf("")
+    var tab by mutableIntStateOf(0)
+    var selected by mutableStateOf<String?>(null)
+    var lastSync by mutableLongStateOf(prefs.getLong("synced", 0))
+    private var requestedBrowse = false
+
+    init {
+        PDFBoxResourceLoader.init(app)
+    }
+
+    fun search(q: String, scope: String): Flow<List<Hit>> {
+        val expression = searchExpression(q)
+        return if (expression.isBlank()) flowOf(emptyList()) else dao.matches(expression, scope)
+    }
+
+    fun wifi(): Boolean {
+        val caps = network.getNetworkCapabilities(network.activeNetwork) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+    }
+
+    private fun job(label: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            jobs.withLock {
+                busy = label
+                message = ""
+                try {
+                    block()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Paused) {
+                    message = "PDF updates paused. Waiting for Wi-Fi."
+                } catch (_: Expired) {
+                    needsLogin = true
+                    client = null
+                    message = "Reconnect Drive to continue."
+                } catch (_: java.net.UnknownHostException) {
+                    message = "Offline · Saved papers are still available."
+                } catch (e: Exception) {
+                    message = e.message?.take(180) ?: "Could not finish. Please retry."
+                } finally {
+                    busy = ""
+                    refreshing = false
+                }
+            }
+        }
+    }
+
+    fun beginAuthorization(browse: Boolean) {
+        requestedBrowse = browse
+    }
+
+    fun authorized(token: String) {
+        client = Drive(token)
+        needsLogin = false
+        if (requestedBrowse || root.value.isEmpty()) browse(listOf(googleRoot)) else refresh()
+    }
+
+    fun failedAuth() {
+        needsLogin = true
+        message = "Drive access unavailable. Reconnect to refresh or continue offline."
+    }
+
+    fun browse(path: List<CloudFile>) =
+        job("Loading folders") {
+            val drive = client ?: throw Expired()
+            val rows =
+                withContext(Dispatchers.IO) {
+                    drive.folders(path.last().id).sortedBy { it.name.lowercase() }
+                }
+            folder = FolderScreen(path, rows)
+        }
+
+    fun choose() {
+        val id = folder?.path?.lastOrNull()?.id ?: return
+        job("Checking library") {
+            val drive = client ?: throw Expired()
+            withContext(Dispatchers.IO) { sync.validate(drive, id) }
+            if (root.value != id) {
+                root.value = id
+                lastSync = 0
+                prefs.edit().putString("root", id).remove("synced").apply()
+                query = ""
+                scope = ""
+                filter = ""
+                tab = 0
+                selected = null
+            }
+            folder = null
+            reload(drive)
+        }
+    }
+
+    fun refresh() {
+        if (busy.isNotEmpty() || folder != null || root.value.isBlank()) return
+        job("Refreshing library") { reload(client ?: throw Expired()) }
+    }
+
+    private suspend fun reload(drive: Drive) {
+        refreshing = true
+        val skipped =
+            withContext(Dispatchers.IO) {
+                sync.sync(drive, root.value) { label ->
+                    viewModelScope.launch { if (busy.isNotEmpty()) busy = label }
+                }
+            }
+        refreshing = false
+        lastSync = System.currentTimeMillis()
+        prefs.edit().putLong("synced", lastSync).apply()
+        if (skipped > 0)
+            message =
+                "Skipped $skipped incomplete or duplicate records. Check the library on your Mac."
+        if (wifi() && foreground) updateSaved(drive)
+    }
+
+    fun resumeUpdates() {
+        val drive = client ?: return
+        if (!foreground || !wifi() || busy.isNotEmpty() || root.value.isBlank()) return
+        job("Checking downloads") { updateSaved(drive) }
+    }
+
+    private suspend fun updateSaved(drive: Drive) {
+        val updates =
+            withContext(Dispatchers.IO) {
+                dao.records(root.value).filter { p ->
+                    !p.hidden &&
+                        p.pdfId.isNotEmpty() &&
+                        dao.download(p.key)?.let { it.version != p.version() } == true
+                }
+            }
+        var failed = 0
+        for (paper in updates) {
+            if (!foreground || !wifi()) break
+            if (open?.paper?.key == paper.key) continue
+            updatingKey = paper.key
+            busy = "Updating · ${paper.title}"
+            try {
+                withContext(Dispatchers.IO) { sync.download(drive, paper) { foreground && wifi() } }
+            } catch (e: Expired) {
+                throw e
+            } catch (e: Paused) {
+                throw e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failed++
+            } finally {
+                updatingKey = null
+            }
+        }
+        if (failed > 0)
+            message = "Couldn't update $failed PDFs. Previous downloads are still available."
+    }
+
+    // Keep offline reading independent of a long catalog refresh. The updater
+    // skips any open paper and won't swap out the file being displayed.
+    fun readSaved(paper: Paper, download: Download, page: Int) {
+        if (updatingKey != paper.key && File(files, download.path).isFile) {
+            open = OpenPaper(paper, download, page.coerceIn(1, download.count))
+        } else if (busy.isEmpty()) read(paper, page)
+    }
+
+    fun read(paper: Paper, target: Int = 0, update: Boolean = false) =
+        job("Opening PDF") {
+            val saved = withContext(Dispatchers.IO) { dao.download(paper.key) }
+            if (saved == null || !File(files, saved.path).isFile || update) {
+                val drive = client ?: throw Expired()
+                busy = "Downloading and indexing · ${paper.title}"
+                withContext(Dispatchers.IO) { sync.download(drive, paper) { true } }
+            }
+            val next =
+                withContext(Dispatchers.IO) {
+                    val d = requireNotNull(dao.download(paper.key))
+                    val page =
+                        (if (target > 0) target else dao.last(paper.key)?.page ?: 1).coerceIn(
+                            1,
+                            d.count,
+                        )
+                    OpenPaper(paper, d, page)
+                }
+            open = next
+        }
+
+    private val positionLock = Mutex()
+
+    fun rememberPage(key: String, page: Int) {
+        viewModelScope.launch {
+            positionLock.withLock {
+                withContext(Dispatchers.IO) {
+                    dao.save(Progress(key, page, System.currentTimeMillis()))
+                }
+            }
+        }
+    }
+
+    fun closeReader() {
+        open = null
+        resumeUpdates()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        db.close()
+    }
+
+    fun remove(paper: Paper) =
+        job("Removing local copy") { withContext(Dispatchers.IO) { sync.remove(paper.key) } }
+}

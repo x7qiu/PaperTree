@@ -1,0 +1,27 @@
+name: Android reader
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', 'docs/fixtures/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['android/**', 'docs/fixtures/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check the Android app with JDK 17
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
