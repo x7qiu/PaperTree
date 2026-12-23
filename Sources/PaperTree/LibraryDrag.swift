@@ -7,6 +7,15 @@ enum LibraryDragRow {
   case tag(String)
   case paper(UUID)
   case collection(UUID)
+  case collectionRoot
+
+  var rootTarget: Self? {
+    switch self {
+    case .tag: .tagRoot
+    case .collection: .collectionRoot
+    default: nil
+    }
+  }
 }
 
 /// Identify a native row by its actual model, including after sorting/scrolling.
@@ -51,7 +60,7 @@ struct LibraryDrag: NSViewRepresentable {
     private var selection = Set<UUID>()
     private weak var library: Library?
     private let overlay = Feedback()
-    private var tagPreview: TagPreviewPanel?
+    private var sidebarPreview: SidebarPreviewPanel?
     private var eventMonitor: Any?
     private var wheelUntil: TimeInterval = 0
     private var edgeTimer: Timer?
@@ -122,13 +131,14 @@ struct LibraryDrag: NSViewRepresentable {
 
     private func scrollTable(at point: NSPoint) -> NSTableView? {
       // The source row may have scrolled out of the list. The table and
-      // captured tag stay valid even if AppKit recycles that row's view.
-      if case .tag = source, let sidebar = originTable {
+      // captured ID stay valid even if AppKit recycles that row's view.
+      if source?.rootTarget != nil, let sidebar = originTable {
         let rect = viewport(sidebar)
         if point.x >= rect.minX && point.x <= rect.maxX {
           return rect.insetBy(dx: 0, dy: -5).contains(point) ? sidebar : nil
         }
       }
+      if case .collection = source { return nil }
       guard let table = table(at: point), table !== originTable else { return nil }
       return table
     }
@@ -142,7 +152,7 @@ struct LibraryDrag: NSViewRepresentable {
       clip.scroll(to: next)
       scroll.reflectScrolledClipView(clip)
       table.layoutSubtreeIfNeeded()
-      // A stationary pointer can now be over a different tag.
+      // A stationary pointer can now be over a different row.
       track(pan)
     }
 
@@ -150,7 +160,7 @@ struct LibraryDrag: NSViewRepresentable {
       guard event.scrollingDeltaY != 0,
         let table = scrollTable(at: pan.location(in: nil))
       else { return false }
-      if case .tag = source, table !== originTable { return false }
+      if source?.rootTarget != nil, table !== originTable { return false }
       wheelUntil = ProcessInfo.processInfo.systemUptime + 0.4
       let distance = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 24)
       scroll(table, by: -distance)
@@ -175,13 +185,13 @@ struct LibraryDrag: NSViewRepresentable {
     private func rootTarget(at point: NSPoint) -> (
       row: LibraryDragRow, table: NSTableView, bounds: NSRect
     )? {
-      guard case .tag = source, let zone = dropZone, zone.active,
+      guard let target = source?.rootTarget, let zone = dropZone, zone.active,
         let footer = zone.boundsInWindow, let sidebar = originTable
       else { return nil }
       let rect = viewport(sidebar)
       let leftEdge = rect.contains(point) && point.x < rect.minX + 26
       guard footer.contains(point) || leftEdge else { return nil }
-      return (.tagRoot, sidebar, footer)
+      return (target, sidebar, footer)
     }
 
     func gestureRecognizer(
@@ -196,7 +206,7 @@ struct LibraryDrag: NSViewRepresentable {
         let start = hit(event.locationInWindow)
       else { return false }
       if case .tagRoot = start.row { return false }
-      if case .collection = start.row { return false }
+      if case .collectionRoot = start.row { return false }
       if case .paper = start.row, store.source == .trash { return false }
       source = start.row
       originTable = start.table
@@ -238,9 +248,18 @@ struct LibraryDrag: NSViewRepresentable {
       }
       switch gesture.state {
       case .began where overlay.superview == nil:
-        if case .tag(let tag) = source, let window {
-          dropZone?.active = store.catalog.parentTag(of: tag) != nil
-          tagPreview = TagPreviewPanel(name: tag, color: store.color(tag), parent: window)
+        if let window {
+          switch source {
+          case .tag(let tag):
+            dropZone?.active = store.catalog.parentTag(of: tag) != nil
+            sidebarPreview = SidebarPreviewPanel(name: tag, color: store.color(tag), parent: window)
+          case .collection(let id):
+            guard let folder = store.catalog.manualCollection(id) else { finish(); return }
+            dropZone?.active = folder.parent != nil
+            sidebarPreview = SidebarPreviewPanel(
+              name: folder.name, color: .pine, isCollection: true, parent: window)
+          default: break
+          }
         }
         overlay.frame = root.bounds
         overlay.autoresizingMask = [.width, .height]
@@ -272,19 +291,24 @@ struct LibraryDrag: NSViewRepresentable {
       case .began, .changed, .ended:
         let point = gesture.location(in: nil)
         let target = rootTarget(at: point) ?? hit(point)
-        if case .tag(let name) = source, let target {
-          switch target.row {
-          case .tag(let parent):
+        if let target {
+          switch (source, target.row) {
+          case (.tag(let name), .tag), (.tag(let name), .tagRoot):
+            let parent: String? = if case .tag(let tag) = target.row { tag } else { nil }
             handleMove(
-              name, under: parent, bounds: target.bounds, table: target.table, gesture: gesture,
-              store: store)
+              valid: store.catalog.canMoveTag(name, under: parent),
+              tint: store.color(parent ?? name), bounds: target.bounds, table: target.table,
+              gesture: gesture
+            ) { store.moveTag(name, under: parent, undoManager: $0) }
             return
-          case .tagRoot:
+          case (.collection(let id), .collection), (.collection(let id), .collectionRoot):
+            let parent: UUID? = if case .collection(let folder) = target.row { folder } else { nil }
             handleMove(
-              name, under: nil, bounds: target.bounds, table: target.table, gesture: gesture,
-              store: store)
+              valid: store.catalog.canMoveCollection(id, under: parent),
+              tint: .pine, bounds: target.bounds, table: target.table, gesture: gesture
+            ) { store.moveCollection(id, under: parent, undoManager: $0) }
             return
-          case .paper, .collection: break
+          default: break
           }
         }
         let drop = target.flatMap { assignment(to: $0.row) }
@@ -320,7 +344,7 @@ struct LibraryDrag: NSViewRepresentable {
             duplicate = "Already in collection"
             overlay.tint = NSColor(Color.pine)
           }
-          if tagPreview != nil {
+          if sidebarPreview != nil {
             hint =
               count == 0 ? duplicate : count == 1 ? "Add to paper" : "Add to \(count) papers"
           } else {
@@ -331,8 +355,8 @@ struct LibraryDrag: NSViewRepresentable {
         } else {
           overlay.destination = nil
           switch source {
-          case .tagRoot, .collection: return
-          case .tag:
+          case .tagRoot, .collectionRoot: return
+          case .tag, .collection:
             break
           case .paper(let id):
             overlay.label =
@@ -341,9 +365,9 @@ struct LibraryDrag: NSViewRepresentable {
             overlay.tint = NSColor(Color.pine)
           }
         }
-        if let tagPreview {
+        if let sidebarPreview {
           overlay.label = ""
-          tagPreview.follow(gesture.location(in: nil), hint: hint)
+          sidebarPreview.follow(gesture.location(in: nil), hint: hint)
         }
         overlay.needsDisplay = true
         (count > 0 ? NSCursor.dragCopy : NSCursor.operationNotAllowed).set()
@@ -352,31 +376,30 @@ struct LibraryDrag: NSViewRepresentable {
     }
 
     private func handleMove(
-      _ name: String, under parent: String?, bounds: NSRect, table: NSTableView,
-      gesture: NSPanGestureRecognizer, store: Store
+      valid: Bool, tint: Color, bounds: NSRect, table: NSTableView,
+      gesture: NSPanGestureRecognizer, move: (UndoManager?) -> Void
     ) {
-      let valid = store.catalog.canMoveTag(name, under: parent)
       if gesture.state == .ended {
         finish()
         guard valid else { return }
         if window?.firstResponder is NSTextView { window?.makeFirstResponder(table) }
-        store.moveTag(name, under: parent, undoManager: actions ?? window?.undoManager)
+        move(actions ?? window?.undoManager)
         return
       }
       overlay.destination = valid ? .parent(overlay.convert(bounds, from: nil)) : nil
-      overlay.tint = NSColor(store.color(parent ?? name))
+      overlay.tint = NSColor(tint)
       overlay.label = ""
-      // Keep the translucent tag below the bar, even near the top of the row.
+      // Keep the translucent preview below the bar, even near the top of the row.
       var point = gesture.location(in: nil)
       if valid && bounds.contains(point) { point.y = min(point.y, bounds.minY + 6) }
-      tagPreview?.follow(point, hint: nil)
+      sidebarPreview?.follow(point, hint: nil)
       overlay.needsDisplay = true
       (valid ? NSCursor.closedHand : NSCursor.operationNotAllowed).set()
     }
 
     private func finish() {
-      tagPreview?.dismiss()
-      tagPreview = nil
+      sidebarPreview?.dismiss()
+      sidebarPreview = nil
       edgeTimer?.invalidate()
       edgeTimer = nil
       originTable = nil
@@ -454,16 +477,21 @@ struct LibraryDrag: NSViewRepresentable {
 
 /// A translucent copy of the sidebar label. Its identity stays constant when
 /// the prospective destination (and therefore the action hint) changes.
-struct TagDragPreview: View {
+struct SidebarDragPreview: View {
   let name: String
   let color: Color
-  let hint: String?
+  var hint: String?
+  var isCollection = false
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 8) {
-      Circle().fill(color).frame(width: 10, height: 10)
-        .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+      if isCollection {
+        Image(systemName: "folder").foregroundStyle(color)
+      } else {
+        Circle().fill(color).frame(width: 10, height: 10)
+          .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+      }
       VStack(alignment: .leading, spacing: 2) {
         Text(verbatim: name).font(.system(size: 14, weight: .medium)).foregroundStyle(
           Color.forestInk)
@@ -495,14 +523,15 @@ struct TagDragPreview: View {
 
 /// A nonactivating child window stays above the sidebar and inspector even
 /// when the pointer crosses between their separate AppKit hosting views.
-@MainActor private final class TagPreviewPanel {
+@MainActor private final class SidebarPreviewPanel {
   private let panel: NSPanel
-  private let host: NSHostingView<TagDragPreview>
+  private let host: NSHostingView<SidebarDragPreview>
   private weak var parent: NSWindow?
 
-  init(name: String, color: Color, parent: NSWindow) {
+  init(name: String, color: Color, isCollection: Bool = false, parent: NSWindow) {
     self.parent = parent
-    host = NSHostingView(rootView: TagDragPreview(name: name, color: color, hint: nil))
+    host = NSHostingView(
+      rootView: SidebarDragPreview(name: name, color: color, isCollection: isCollection))
     panel = NSPanel(
       contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
       defer: false)
@@ -519,8 +548,7 @@ struct TagDragPreview: View {
   func follow(_ location: NSPoint, hint: String?) {
     guard let parent else { return }
     if host.rootView.hint != hint {
-      let preview = host.rootView
-      host.rootView = TagDragPreview(name: preview.name, color: preview.color, hint: hint)
+      host.rootView.hint = hint
       panel.setContentSize(host.fittingSize)
     }
     let point = parent.convertPoint(toScreen: location)

@@ -66,3 +66,61 @@ import Testing
     #expect(try library.read(library.record(id)) == bytes)
   }
 }
+
+@Test func movingABranchKeepsChildrenAndMembershipIDs() throws {
+  let parent = Folder("Reading")
+  let branch = Folder("Networks")
+  let child = Folder("Transport", parent: branch.id)
+  let leaf = Folder("QUIC", parent: child.id)
+  var catalog = Catalog()
+  catalog.folders = [branch, child, leaf, parent]
+  let original = catalog
+  var paper = Paper()
+  paper.collections = [leaf.id]
+
+  catalog.moveCollection(branch.id, under: parent.id)
+  #expect(catalog.folders.map(\.id) == original.folders.map(\.id))
+  #expect(catalog.manualCollection(child.id) == child)
+  #expect(catalog.manualCollection(leaf.id) == leaf)
+  #expect(!catalog.descendants(of: parent.id).isDisjoint(with: paper.collections))
+  let restored = try JSONDecoder().decode(Catalog.self, from: JSONEncoder().encode(catalog))
+  #expect(restored == catalog)
+  catalog.moveCollection(branch.id, under: nil)
+  #expect(catalog == original)
+}
+
+@Test func collectionMoveRejectsCyclesSmartCollectionsAndMissingTargets() {
+  let root = Folder("A")
+  let child = Folder("B", parent: root.id)
+  let leaf = Folder("C", parent: child.id)
+  let smart = Folder("Smart", rule: Filter())
+  var catalog = Catalog()
+  catalog.folders = [root, child, leaf, smart]
+  let before = catalog
+  #expect(!catalog.canMoveCollection(root.id, under: root.id))
+  #expect(!catalog.canMoveCollection(root.id, under: leaf.id))
+  #expect(!catalog.canMoveCollection(child.id, under: root.id))
+  #expect(!catalog.canMoveCollection(root.id, under: nil))
+  #expect(!catalog.canMoveCollection(root.id, under: smart.id))
+  #expect(!catalog.canMoveCollection(smart.id, under: root.id))
+  #expect(!catalog.canMoveCollection(root.id, under: UUID()))
+  #expect(!catalog.canMoveCollection(UUID(), under: root.id))
+  catalog.moveCollection(root.id, under: leaf.id)
+  catalog.moveCollection(smart.id, under: root.id)
+  #expect(catalog == before)
+}
+
+@Test func collectionRowsFollowReparentingAndDisclosure() {
+  let a = Folder("A"), b = Folder("B")
+  let child = Folder("Same", parent: a.id)
+  let other = Folder("Same", parent: b.id)
+  var catalog = Catalog()
+  catalog.folders = [child, a, b, other, Folder("Smart", rule: Filter())]
+  #expect(catalog.visibleCollectionRows(expanded: []).map(\.id) == [a.id, b.id])
+  #expect(catalog.visibleCollectionRows(expanded: [a.id]).map(\.id) == [a.id, child.id, b.id])
+  catalog.moveCollection(child.id, under: other.id)
+  let rows = catalog.visibleCollectionRows(expanded: [b.id, other.id])
+  #expect(rows.map(\.id) == [a.id, b.id, other.id, child.id])
+  #expect(rows.map(\.depth) == [0, 0, 1, 2])
+  #expect(rows.map(\.hasChildren) == [false, true, true, false])
+}

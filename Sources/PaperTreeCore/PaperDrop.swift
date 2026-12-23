@@ -53,9 +53,3 @@ package struct PaperDrop {
     return updates
   }
 }
-
-extension Catalog {
-  package func manualCollection(_ id: UUID) -> Folder? {
-    folders.first { $0.id == id && $0.rule == nil }
-  }
-}

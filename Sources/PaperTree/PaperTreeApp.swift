@@ -178,7 +178,7 @@ struct LibraryView: View {
   @ViewState private var filters = false
   @ViewState private var targeted = false
   @ViewState private var showDetails = true
-  @ViewState private var tagDropZone = SidebarDropZone()
+  @ViewState private var sidebarDropZone = SidebarDropZone()
   @FocusState private var searching: Bool
 
   private var libraryHeader: some View {
@@ -278,7 +278,7 @@ struct LibraryView: View {
 
   var body: some View {
     NavigationSplitView {
-      Sidebar(dropZone: tagDropZone).navigationSplitViewColumnWidth(min: 170, ideal: 205, max: 320)
+      Sidebar(dropZone: sidebarDropZone).navigationSplitViewColumnWidth(min: 170, ideal: 205, max: 320)
     } detail: {
       VStack(spacing: 0) {
         libraryHeader
@@ -330,7 +330,7 @@ struct LibraryView: View {
             min: 285, ideal: 360, max: 520)
         }
     }
-    .background(LibraryDrag(store: s, dropZone: tagDropZone))
+    .background(LibraryDrag(store: s, dropZone: sidebarDropZone))
     .navigationTitle("PaperTree")
     .background(Button("") { searching = true }.keyboardShortcut("f").hidden())
     .onChange(of: s.selection) { _, ids in
@@ -416,9 +416,9 @@ struct Sidebar: View {
         Text("Library").foregroundStyle(Color.mutedInk)
       }
       Section(isExpanded: $collectionsExpanded) {
-        FolderTree(parent: nil)
+        SidebarCollections()
       } header: {
-        header("Collections", smart: false)
+        header("Collections", smart: false).background(LibraryRowMarker(.collectionRoot))
       }
       Section(isExpanded: $smartExpanded) {
         ForEach(s.catalog.folders.filter { $0.rule != nil }) { folder in
@@ -487,27 +487,6 @@ struct Sidebar: View {
       } label: {
         Image(systemName: "plus").foregroundStyle(Color.pine)
       }.buttonStyle(.plain)
-    }
-  }
-}
-struct FolderTree: View {
-  @EnvironmentObject var s: Store
-  let parent: UUID?
-  var body: some View {
-    ForEach(s.catalog.folders.filter { $0.parent == parent && $0.rule == nil }) { f in
-      if s.catalog.folders.contains(where: { $0.parent == f.id }) {
-        DisclosureGroup {
-          AnyView(FolderTree(parent: f.id))
-        } label: {
-          Label(f.name, systemImage: "folder")
-            .background(LibraryRowMarker(.collection(f.id)))
-        }
-        .tag(Source.folder(f.id)).contextMenu { FolderActions(folder: f) }
-      } else {
-        Label(f.name, systemImage: "folder")
-          .background(LibraryRowMarker(.collection(f.id)))
-          .tag(Source.folder(f.id)).contextMenu { FolderActions(folder: f) }
-      }
     }
   }
 }

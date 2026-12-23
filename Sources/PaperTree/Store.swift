@@ -478,6 +478,20 @@ enum Panel: Identifiable {
     }
   }
 
+  func moveCollection(_ id: UUID, under parent: UUID?, undoManager: UndoManager?) {
+    guard let library, let folder = catalog.manualCollection(id),
+      catalog.canMoveCollection(id, under: parent),
+      configure({ $0.moveCollection(id, under: parent) })
+    else { return }
+    undoManager?.registerUndo(withTarget: self) { [weak undoManager, weak library] store in
+      guard let library, store.library === library,
+        let current = store.catalog.manualCollection(id), current.parent == parent
+      else { return }
+      store.moveCollection(id, under: folder.parent, undoManager: undoManager)
+    }
+    undoManager?.setActionName("Move Collection “\(folder.name)”")
+  }
+
   func moveTag(_ name: String, under parent: String?, undoManager: UndoManager?) {
     guard let library, catalog.canMoveTag(name, under: parent) else { return }
     let available = tags

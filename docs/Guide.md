@@ -26,6 +26,8 @@ Click **Library**, **Collections**, **Smart Collections**, **Tags** or **Venues*
 
 ### Collections
 
+Drag a collection onto another collection to make it a subcollection. A horizontal bar marks the new parent. The collection keeps its papers and subcollections. To move it back out, drop it on the **Collections** heading or the **Top level** target at the bottom of the sidebar. You can also drag to the sidebar’s left edge. Press **⌘Z** to undo a move or **⇧⌘Z** to redo it.
+
 Drag a paper onto a collection or subcollection. The highlighted row shows the destination. To add several papers together, select them first and drag any selected row. You can scroll the sidebar during a drag. Press **Escape** to cancel.
 
 Each paper keeps its original PDF and all existing memberships. PaperTree skips duplicates. **⌘Z** undoes only the new memberships and **⇧⌘Z** restores them. Smart Collections use saved filters and cannot accept drops.

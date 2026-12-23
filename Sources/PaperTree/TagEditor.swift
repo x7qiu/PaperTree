@@ -174,7 +174,7 @@ struct TagEditor: View {
       if let drag {
         GeometryReader { area in
           let left = drag.location.x > area.size.width / 2
-          TagDragPreview(
+          SidebarDragPreview(
             name: drag.tag, color: tagColor(drag.tag), hint: targeted ? "Add to selection" : nil
           )
           .frame(width: area.size.width, alignment: left ? .trailing : .leading)

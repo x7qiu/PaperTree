@@ -139,7 +139,7 @@ struct TagPlacement: View {
   }
 }
 
-/// Stays in place above the settings footer even when the Tags header scrolls away.
+/// Stays in place above the settings footer even when the section header scrolls away.
 @MainActor final class SidebarDropZone: ObservableObject {
   @Published var active = false
   weak var anchor: NSView?
