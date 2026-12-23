@@ -1,6 +1,48 @@
 import PaperTreeCore
 import SwiftUI
 
+/// Keep each SwiftUI note scene (and its editor, undo stack and draft) alive
+/// while AppKit handles tab selection, movement and closing.
+private struct NoteTab: NSViewRepresentable {
+  let root: URL
+
+  final class Anchor: NSView {
+    let group: String
+    weak var attached: NSWindow?
+
+    init(root: URL) {
+      group = "PaperTree.Notes." + digest(Data(root.path.utf8))
+      super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      guard let window, window !== attached else { return }
+      attached = window
+      window.tabbingIdentifier = group
+      window.tabbingMode = .preferred
+      // Wait for SwiftUI to finish ordering the new window before joining it.
+      DispatchQueue.main.async { [weak window, weak self] in
+        // AppKit can give a lone window a tab group before it has any peers.
+        guard let self, let window, self.window === window,
+          (window.tabbedWindows?.count ?? 0) < 2,
+          let host = NSApp.orderedWindows.first(where: {
+            $0 !== window && $0.tabbingIdentifier == self.group && $0.isVisible
+              && !$0.isMiniaturized
+          })
+        else { return }
+        host.addTabbedWindow(window, ordered: .above)
+        window.makeKeyAndOrderFront(nil)
+      }
+    }
+  }
+
+  func makeNSView(context: Context) -> Anchor { Anchor(root: root) }
+  func updateNSView(_ view: Anchor, context: Context) {}
+}
+
 struct NoteView: View {
   let key: NoteKey
   @EnvironmentObject var s: Store
@@ -113,22 +155,32 @@ struct NoteView: View {
       HStack {
         Text("\(text.split(whereSeparator:\.isWhitespace).count) words")
         Spacer()
-        Label(
-          conflict.isEmpty ? (dirty ? "Saving…" : "Saved") : "Check changes",
-          systemImage: conflict.isEmpty ? "checkmark.circle" : "exclamationmark.triangle")
+        if !conflict.isEmpty {
+          Label("Check changes", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+        } else if dirty {
+          Label("Saving…", systemImage: "clock")
+        } else {
+          Label("Saved", systemImage: "checkmark.circle")
+        }
+        Button("Save", action: flush)
+          .keyboardShortcut("s").controlSize(.small).disabled(!dirty)
+          .help("Save now (⌘S). Notes also save automatically after you pause typing.")
       }.font(.caption).foregroundStyle(.secondary).padding(10)
     }
     .disabled(s.transferring)
     .frame(minWidth: 550, minHeight: 360)
     .background(Color.paperPanel)
+    .background(NoteTab(root: key.root).frame(width: 0, height: 0))
     .navigationTitle(s.papers[key.id]?.title ?? "PaperTree Notes")
     .onAppear {
       guard s.library?.root == key.root, s.papers[key.id] != nil else {
         dismiss()
         return
       }
-      lib = s.library
-      load(force: true)
+      if lib == nil {
+        lib = s.library
+        load(force: true)
+      }
     }
     .onChange(of: s.library?.root) { _, root in
       if root != key.root {

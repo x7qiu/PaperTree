@@ -38,7 +38,11 @@ The paper list, details and venue tree use display names. Search and Smart Colle
 
 ## Write notes
 
-Select a paper and press **⌘N**. The Live Editor displays headings, emphasis, quotes, lists, tables, local images, math and fenced code in place. Click inside formatted text to edit its Markdown. Click a rendered equation, image or table to reveal its source. Move the cursor outside it to see the result.
+Select one or more papers and press **⌘N**. Each paper opens in its own tab in the Notes window. Open the same paper again to return to its tab. Use **⌘W** to close the current tab.
+
+PaperTree saves each note to its own `notes.md` about 650 milliseconds after you stop typing. Switching tabs, leaving the editor, closing a tab or quitting also triggers a save. Click **Save** in the bottom right or press **⌘S** to save immediately. **Saved** means the local file is up to date. Google Drive syncs it separately. If another device changed the note, check **History** before reloading.
+
+The Live Editor displays headings, emphasis, quotes, lists, tables, local images, math and fenced code in place. Click inside formatted text to edit its Markdown. Click a rendered equation, image or table to reveal its source. Move the cursor outside it to see the result.
 
 - The default note font size is 17 px. Use **⌘+** and **⌘−** in a note or choose **PaperTree → Settings… → Notes → Font size** (12–32 px). **⌘0** resets the size. The preference applies to Live Editor and Source across libraries on this Mac.
 - **Source** shows the same note with all Markdown visible. Switch back to **Live Editor** without losing your selection or undo history.

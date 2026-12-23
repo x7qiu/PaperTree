@@ -60,6 +60,18 @@ struct NoteKey: Codable, Hashable {
   let root: URL
 }
 
+extension Store {
+  func openNotes(_ ids: Set<UUID>, using openWindow: OpenWindowAction) {
+    guard let library, !transferring else { return }
+    let selection = ids.compactMap { papers[$0] }.sorted {
+      $0.title.localizedStandardCompare($1.title) == .orderedAscending
+    }
+    for paper in selection {
+      openWindow(value: NoteKey(id: paper.id, root: library.root))
+    }
+  }
+}
+
 @main struct PaperTreeApp: App {
   @StateObject private var store = Store()
   @AppStorage("appearance") private var appearance: AppAppearance = .system
@@ -106,11 +118,9 @@ struct NoteKey: Codable, Hashable {
       CommandMenu("Paper") {
         Button("Open PDF") { if let p = store.selected.first { store.openPDF(p) } }
           .keyboardShortcut("o").disabled(store.selected.count != 1)
-        Button("Open Notes") {
-          if let p = store.selected.first, let lib = store.library {
-            openWindow(value: NoteKey(id: p.id, root: lib.root))
-          }
-        }.keyboardShortcut("n").disabled(store.selected.count != 1)
+        Button(store.selection.count > 1 ? "Open Notes in Tabs" : "Open Notes") {
+          store.openNotes(store.selection, using: openWindow)
+        }.keyboardShortcut("n").disabled(store.selection.isEmpty || store.transferring)
         Button("References and Citations…") {
           if let id = store.selection.first { store.panel = .citations(id, .references) }
         }.keyboardShortcut("r", modifiers: [.command, .option]).disabled(

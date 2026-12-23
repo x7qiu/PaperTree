@@ -38,7 +38,7 @@ Click a sidebar heading to collapse it. PaperTree remembers your sections on thi
 
 ## Write in live Markdown
 
-Select a paper and press **⌘N**. Click an equation to edit its LaTeX. Check off tasks as you read.
+Select one or more papers and press **⌘N**. Each note opens in its own tab. Click an equation to edit its LaTeX. Check off tasks as you read.
 
 <table>
 <tr>
@@ -55,7 +55,7 @@ Select a paper and press **⌘N**. Click an equation to edit its LaTeX. Check of
 
 Paste screenshots. ⌘-click a paper link to open its notes. Use **Tab** and **Shift+Tab** to move list items. Adjust text size with **⌘+** and **⌘−**.
 
-Notes autosave as <code>notes.md</code>. Restore earlier versions from **History**. [Editing shortcuts](docs/Guide.md#write-notes)
+Notes autosave as <code>notes.md</code>. Press **⌘S** to save immediately. Restore earlier versions from **History**. [Editing shortcuts](docs/Guide.md#write-notes)
 
 ## See why a paper matched
 

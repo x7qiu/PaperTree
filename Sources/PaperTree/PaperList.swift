@@ -281,6 +281,10 @@ struct PaperMenu: View {
       Button("Edit Details…") { s.panel = .edit(p) }
       Button("Copy Citation Key") { s.copy(p.key) }
       Divider()
+    } else if ids.count > 1 {
+      Button("Open Notes in Tabs") { s.openNotes(ids, using: openWindow) }
+        .disabled(s.transferring)
+      Divider()
     }
     let favorite = ids.allSatisfy { s.papers[$0]?.favorite == true }
     Button(favorite ? "Remove from Favorites" : "Add to Favorites") {
