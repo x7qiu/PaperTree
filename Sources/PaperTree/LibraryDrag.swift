@@ -2,20 +2,21 @@ import AppKit
 import PaperTreeCore
 import SwiftUI
 
-enum TagDragRow {
+enum LibraryDragRow {
   case tagRoot
   case tag(String)
   case paper(UUID)
+  case collection(UUID)
 }
 
 /// Identify a native row by its actual model, including after sorting/scrolling.
 /// This marker is transparent to normal selection, double clicks and menus.
-struct TagRowMarker: NSViewRepresentable {
-  let row: TagDragRow
-  init(_ row: TagDragRow) { self.row = row }
+struct LibraryRowMarker: NSViewRepresentable {
+  let row: LibraryDragRow
+  init(_ row: LibraryDragRow) { self.row = row }
 
   final class Marker: NSView {
-    var row: TagDragRow?
+    var row: LibraryDragRow?
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
   }
   func makeNSView(context: Context) -> Marker { Marker() }
@@ -25,7 +26,7 @@ struct TagRowMarker: NSViewRepresentable {
 /// A single local gesture spans the split view. Defer native selection only
 /// until AppKit distinguishes a click from a drag. No pasteboard data leaves
 /// the app, and the normal PDF drop target continues to handle file imports.
-struct LibraryTagDrag: NSViewRepresentable {
+struct LibraryDrag: NSViewRepresentable {
   let store: Store
   let dropZone: SidebarDropZone
   @Environment(\.undoManager) private var undoManager
@@ -46,7 +47,7 @@ struct LibraryTagDrag: NSViewRepresentable {
     weak var store: Store?
     weak var dropZone: SidebarDropZone?
     weak var actions: UndoManager?
-    private var source: TagDragRow?
+    private var source: LibraryDragRow?
     private var selection = Set<UUID>()
     private weak var library: Library?
     private let overlay = Feedback()
@@ -75,8 +76,8 @@ struct LibraryTagDrag: NSViewRepresentable {
       }
     }
 
-    private func marker(in view: NSView) -> TagDragRow? {
-      if let marker = view as? TagRowMarker.Marker { return marker.row }
+    private func marker(in view: NSView) -> LibraryDragRow? {
+      if let marker = view as? LibraryRowMarker.Marker { return marker.row }
       for child in view.subviews {
         if let row = marker(in: child) { return row }
       }
@@ -93,7 +94,7 @@ struct LibraryTagDrag: NSViewRepresentable {
       return nil
     }
 
-    private func hit(_ point: NSPoint) -> (row: TagDragRow, table: NSTableView, bounds: NSRect)? {
+    private func hit(_ point: NSPoint) -> (row: LibraryDragRow, table: NSTableView, bounds: NSRect)? {
       guard let table = table(at: point) else { return nil }
       let index = table.row(at: table.convert(point, from: nil))
       guard index >= 0, let rowView = table.rowView(atRow: index, makeIfNecessary: false),
@@ -146,9 +147,10 @@ struct LibraryTagDrag: NSViewRepresentable {
     }
 
     private func scrollWheelDuringDrag(_ event: NSEvent) -> Bool {
-      guard case .tag = source, event.scrollingDeltaY != 0,
-        let table = scrollTable(at: pan.location(in: nil)), table === originTable
+      guard event.scrollingDeltaY != 0,
+        let table = scrollTable(at: pan.location(in: nil))
       else { return false }
+      if case .tag = source, table !== originTable { return false }
       wheelUntil = ProcessInfo.processInfo.systemUptime + 0.4
       let distance = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 24)
       scroll(table, by: -distance)
@@ -171,7 +173,7 @@ struct LibraryTagDrag: NSViewRepresentable {
     }
 
     private func rootTarget(at point: NSPoint) -> (
-      row: TagDragRow, table: NSTableView, bounds: NSRect
+      row: LibraryDragRow, table: NSTableView, bounds: NSRect
     )? {
       guard case .tag = source, let zone = dropZone, zone.active,
         let footer = zone.boundsInWindow, let sidebar = originTable
@@ -190,10 +192,11 @@ struct LibraryTagDrag: NSViewRepresentable {
       source = nil
       guard event.clickCount == 1,
         event.modifierFlags.intersection([.shift, .control, .command, .option]).isEmpty,
-        let store, store.panel == nil,
+        let store, store.panel == nil, !store.transferring,
         let start = hit(event.locationInWindow)
       else { return false }
       if case .tagRoot = start.row { return false }
+      if case .collection = start.row { return false }
       if case .paper = start.row, store.source == .trash { return false }
       source = start.row
       originTable = start.table
@@ -214,18 +217,21 @@ struct LibraryTagDrag: NSViewRepresentable {
       return source != nil
     }
 
-    private func assignment(to destination: TagDragRow) -> TagDrop? {
-      guard store?.source != .trash else { return nil }
+    private func assignment(to destination: LibraryDragRow) -> PaperDrop? {
+      guard let store, store.source != .trash else { return nil }
       switch (source, destination) {
       case (.tag(let name), .paper(let id)), (.paper(let id), .tag(let name)):
-        return TagDrop(tag: name, row: id, selection: selection)
+        return PaperDrop(.tag(name), row: id, selection: selection)
+      case (.paper(let id), .collection(let folder)):
+        guard store.catalog.manualCollection(folder) != nil else { return nil }
+        return PaperDrop(.collection(folder), row: id, selection: selection)
       default: return nil
       }
     }
 
     @objc private func track(_ gesture: NSPanGestureRecognizer) {
       guard let root = gesture.view, let store, let source, let library,
-        store.library === library, store.panel == nil
+        store.library === library, store.panel == nil, !store.transferring
       else {
         finish()
         return
@@ -278,20 +284,21 @@ struct LibraryTagDrag: NSViewRepresentable {
               name, under: nil, bounds: target.bounds, table: target.table, gesture: gesture,
               store: store)
             return
-          case .paper: break
+          case .paper, .collection: break
           }
         }
         let drop = target.flatMap { assignment(to: $0.row) }
         if gesture.state == .ended {
           let paperTable = if case .paper = source { originTable } else { target?.table }
           finish()
-          if let drop, store.tags.contains(drop.tag), !drop.changes(in: store.papers).isEmpty {
+          if let drop, !drop.affectedIDs(in: store.papers).isEmpty {
+            if case .tag(let tag) = drop.target, !store.tags.contains(tag) { return }
             // The search field has its own undo manager. Return keyboard
             // focus to the library without changing the search or selection.
             if window?.firstResponder is NSTextView {
               window?.makeFirstResponder(paperTable)
             }
-            store.applyTagDrop(drop, undoManager: actions ?? window?.undoManager)
+            store.applyPaperDrop(drop, undoManager: actions ?? window?.undoManager)
           }
           return
         }
@@ -299,27 +306,32 @@ struct LibraryTagDrag: NSViewRepresentable {
         var count = 0
         var hint: String?
         if let drop, let target {
-          let key = drop.tag.canonical
-          count = drop.ids.reduce(0) { total, id in
-            guard let paper = store.papers[id], !paper.trashed,
-              !paper.tags.contains(where: { $0.canonical == key })
-            else { return total }
-            return total + 1
-          }
+          count = drop.affectedIDs(in: store.papers).count
           overlay.destination = .assignment(overlay.convert(target.bounds, from: nil))
-          overlay.tint = NSColor(store.color(drop.tag))
+          let name: String
+          let duplicate: String
+          switch drop.target {
+          case .tag(let tag):
+            name = tag
+            duplicate = "Already tagged"
+            overlay.tint = NSColor(store.color(tag))
+          case .collection(let id):
+            name = store.catalog.manualCollection(id)?.name ?? "Collection"
+            duplicate = "Already in collection"
+            overlay.tint = NSColor(Color.pine)
+          }
           if tagPreview != nil {
             hint =
-              count == 0 ? "Already tagged" : count == 1 ? "Add to paper" : "Add to \(count) papers"
+              count == 0 ? duplicate : count == 1 ? "Add to paper" : "Add to \(count) papers"
           } else {
             overlay.label =
               count == 0
-              ? "Already tagged" : "+  \(drop.tag)" + (count > 1 ? "  ·  \(count) papers" : "")
+              ? duplicate : "+  \(name)" + (count > 1 ? "  ·  \(count) papers" : "")
           }
         } else {
           overlay.destination = nil
           switch source {
-          case .tagRoot: return
+          case .tagRoot, .collection: return
           case .tag:
             break
           case .paper(let id):

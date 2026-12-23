@@ -285,37 +285,6 @@ package struct TagChange {
   }
 }
 
-/// A drag targets the selection only if the row under the pointer belongs to it.
-package struct TagDrop {
-  package let tag: String
-  package let ids: Set<UUID>
-
-  package init(tag: String, row: UUID, selection: Set<UUID>) {
-    self.tag = tag
-    ids = selection.contains(row) ? selection : [row]
-  }
-
-  package init(tag: String, ids: Set<UUID>) {
-    self.tag = tag
-    self.ids = ids
-  }
-
-  // Apply a delta to the current records. Undo leaves unrelated edits intact.
-  package func changes(in papers: [UUID: Paper], adding: Bool = true) -> [UUID: Paper] {
-    var updates = [UUID: Paper]()
-    var edit = TagAssignments()
-    if adding { edit.add(tag) } else { edit.remove(tag) }
-    for id in ids {
-      guard var paper = papers[id], !paper.trashed else { continue }
-      let tags = edit.applying(to: paper.tags)
-      guard tags != paper.tags else { continue }
-      paper.tags = tags
-      updates[id] = paper
-    }
-    return updates
-  }
-}
-
 extension Library {
   /// Preflight the entire snapshot, including previously unrelated papers that
   /// could have acquired this tag through sync. Never overwrite a newer edit.
@@ -328,39 +297,8 @@ extension Library {
     for (id, data) in metadata {
       guard try read(record(id)) == data else { throw stale }
     }
-    try writeTagUpdates(change.papers, metadata: metadata) {
+    try writePaperUpdates(change.papers, metadata: metadata) {
       _ = try write(change.catalog, to: settings, expected: catalogData)
-    }
-  }
-
-  /// Keep a multi-paper edit together, including when a later write fails.
-  package func writeTagUpdates(
-    _ updates: [UUID: Paper], metadata: [UUID: Data],
-    finish: () throws -> Void = {}
-  ) throws {
-    let stale = Issue("A selected paper changed. Refresh the library and try again.")
-    var saved: [(url: URL, before: Data, after: Data)] = []
-    do {
-      for id in updates.keys.sorted() {
-        guard let original = metadata[id], let paper = updates[id], paper.id == id else {
-          throw stale
-        }
-        let url = record(id)
-        let after = try write(paper, to: url, expected: original)
-        saved.append((url, original, after))
-      }
-      try finish()
-    } catch {
-      var failed = 0
-      for item in saved.reversed() {
-        do { try save(item.before, to: item.url, expected: item.after) } catch { failed += 1 }
-      }
-      if failed > 0 {
-        throw Issue(
-          "Tag update interrupted. Could not restore \(failed) records. Review their metadata history before retrying."
-        )
-      }
-      throw error
     }
   }
 }

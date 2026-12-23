@@ -61,9 +61,9 @@ import Testing
   let b = Paper()
   let c = Paper()
   let selection: Set<UUID> = [a.id, b.id]
-  #expect(TagDrop(tag: "Water", row: b.id, selection: selection).ids == selection)
-  #expect(TagDrop(tag: "Water", row: c.id, selection: selection).ids == [c.id])
-  #expect(TagDrop(tag: "Water", row: a.id, selection: []).ids == [a.id])
+  #expect(PaperDrop(.tag("Water"), row: b.id, selection: selection).ids == selection)
+  #expect(PaperDrop(.tag("Water"), row: c.id, selection: selection).ids == [c.id])
+  #expect(PaperDrop(.tag("Water"), row: a.id, selection: []).ids == [a.id])
 }
 
 @Test func dropIgnoresDuplicatesAndUndoesOnlyNewAssignments() {
@@ -74,7 +74,7 @@ import Testing
   b.tags = ["Water"]
   c.trashed = true
   let original = [a.id: a, b.id: b, c.id: c]
-  let drop = TagDrop(tag: "design, history", row: a.id, selection: [a.id, b.id, c.id, UUID()])
+  let drop = PaperDrop(.tag("design, history"), row: a.id, selection: [a.id, b.id, c.id, UUID()])
   let changes = drop.changes(in: original)
   #expect(Set(changes.keys) == [b.id])
   #expect(changes[b.id]?.tags == ["design, history", "Water"])
@@ -82,7 +82,7 @@ import Testing
   #expect(drop.changes(in: result).isEmpty)
   result[b.id]?.tags.append("New")
   result[b.id]?.favorite = true
-  let inverse = TagDrop(tag: drop.tag, ids: Set(changes.keys))
+  let inverse = PaperDrop(drop.target, ids: Set(changes.keys))
   let undone = result.merging(inverse.changes(in: result, adding: false)) { _, updated in updated }
   #expect(undone[a.id] == a)
   #expect(undone[b.id]?.favorite == true)
@@ -103,14 +103,14 @@ import Testing
   var changed = papers[1]
   changed.title = "Changed elsewhere"
   _ = try library.write(changed, to: library.record(changed.id), expected: bytes[changed.id])
-  let drop = TagDrop(tag: "Study", ids: Set(original.keys))
+  let drop = PaperDrop(.tag("Study"), ids: Set(original.keys))
   #expect(throws: Issue.self) {
-    try library.writeTagUpdates(drop.changes(in: original), metadata: bytes)
+    try library.writePaperUpdates(drop.changes(in: original), metadata: bytes)
   }
   #expect(try library.loadPaper(papers[0].id).0 == papers[0])
   #expect(try library.loadPaper(changed.id).0 == changed)
   let fresh = try original.mapValues { try library.loadPaper($0.id) }
-  try library.writeTagUpdates(
+  try library.writePaperUpdates(
     drop.changes(in: fresh.mapValues { $0.0 }), metadata: fresh.mapValues { $0.1 })
   for paper in papers { #expect(try library.loadPaper(paper.id).0.tags == ["Study"]) }
   #expect(try library.loadPaper(changed.id).0.title == changed.title)

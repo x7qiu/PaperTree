@@ -330,7 +330,7 @@ struct LibraryView: View {
             min: 285, ideal: 360, max: 520)
         }
     }
-    .background(LibraryTagDrag(store: s, dropZone: tagDropZone))
+    .background(LibraryDrag(store: s, dropZone: tagDropZone))
     .navigationTitle("PaperTree")
     .background(Button("") { searching = true }.keyboardShortcut("f").hidden())
     .onChange(of: s.selection) { _, ids in
@@ -440,7 +440,7 @@ struct Sidebar: View {
           } label: {
             Image(systemName: "plus").foregroundStyle(Color.pine)
           }.buttonStyle(.plain).help("New Tag").accessibilityLabel("New Tag")
-        }.background(TagRowMarker(.tagRoot))
+        }.background(LibraryRowMarker(.tagRoot))
       }
       Section(isExpanded: $venuesExpanded) {
         SidebarVenues()
@@ -500,12 +500,13 @@ struct FolderTree: View {
           AnyView(FolderTree(parent: f.id))
         } label: {
           Label(f.name, systemImage: "folder")
+            .background(LibraryRowMarker(.collection(f.id)))
         }
         .tag(Source.folder(f.id)).contextMenu { FolderActions(folder: f) }
       } else {
-        Label(f.name, systemImage: "folder").tag(Source.folder(f.id)).contextMenu {
-          FolderActions(folder: f)
-        }
+        Label(f.name, systemImage: "folder")
+          .background(LibraryRowMarker(.collection(f.id)))
+          .tag(Source.folder(f.id)).contextMenu { FolderActions(folder: f) }
       }
     }
   }

@@ -25,7 +25,7 @@ struct SidebarTags: View {
       }
       .padding(.leading, CGFloat(row.depth) * 12)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(TagRowMarker(.tag(row.name)))
+      .background(LibraryRowMarker(.tag(row.name)))
       .help("\(row.name) · Drag onto a tag to nest, or drag left to return to the top level.")
       .tag(Source.tag(row.name))
       .contextMenu { TagMenu(tag: row.name, sidebar: true) }

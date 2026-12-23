@@ -445,8 +445,15 @@ enum Panel: Identifiable {
       }
     }
   }
-  func applyTagDrop(_ drop: TagDrop, adding: Bool = true, undoManager: UndoManager?) {
-    guard let library else { return }
+  func applyPaperDrop(_ drop: PaperDrop, adding: Bool = true, undoManager: UndoManager?) {
+    guard let library, !transferring else { return }
+    let action: String
+    switch drop.target {
+    case .tag(let tag): action = "Add Tag “\(tag)”"
+    case .collection(let id):
+      guard let folder = catalog.manualCollection(id) else { return }
+      action = "Add to “\(folder.name)”"
+    }
     let updates = drop.changes(in: papers, adding: adding)
     guard !updates.isEmpty else { return }
     defer {
@@ -454,13 +461,18 @@ enum Panel: Identifiable {
       refresh()
     }
     do {
-      try library.writeTagUpdates(updates, metadata: metadata)
-      let affected = TagDrop(tag: drop.tag, ids: Set(updates.keys))
+      try library.writePaperUpdates(updates, metadata: metadata) {
+        // A sync may have removed the destination while the drag was in flight.
+        if case .collection = drop.target, try library.read(library.settings) != catalogData {
+          throw Issue("Collections changed. Review the library and try again.")
+        }
+      }
+      let affected = PaperDrop(drop.target, ids: Set(updates.keys))
       undoManager?.registerUndo(withTarget: self) { [weak undoManager, weak library] store in
         guard let library, store.library === library else { return }
-        store.applyTagDrop(affected, adding: !adding, undoManager: undoManager)
+        store.applyPaperDrop(affected, adding: !adding, undoManager: undoManager)
       }
-      undoManager?.setActionName("Add Tag “\(drop.tag)”")
+      undoManager?.setActionName(action)
     } catch {
       message = error.localizedDescription
     }

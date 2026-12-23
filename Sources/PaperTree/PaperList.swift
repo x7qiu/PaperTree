@@ -59,7 +59,7 @@ struct PaperList: View {
               SearchContext(hit: hit, selected: s.selection.contains(p.id))
             }
           }.padding(.vertical, 6)
-            .background(TagRowMarker(.paper(p.id)))
+            .background(LibraryRowMarker(.paper(p.id)))
         }.width(min: 150, ideal: 206)
         TableColumn("First Author", value: \.paper.first).width(min: 72, ideal: 88)
         TableColumn("Year", value: \.paper.year).width(min: 38, ideal: 40, max: 62)
@@ -73,7 +73,7 @@ struct PaperList: View {
         TableColumn("Citations", value: \.countKey) { row in
           CitationCountCell(record: s.citations[row.id], maximum: row.paper.trashed ? nil : leader)
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .background(TagRowMarker(.paper(row.id)))
+            .background(LibraryRowMarker(.paper(row.id)))
         }.width(min: 67, ideal: 74, max: 116)
       }
       .overlay {

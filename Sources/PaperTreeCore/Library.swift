@@ -104,3 +104,36 @@ package final class Library {
       .timeIntervalSince1970) ?? 0
   }
 }
+
+extension Library {
+  /// Keep a multi-paper edit together, including when a later write fails.
+  package func writePaperUpdates(
+    _ updates: [UUID: Paper], metadata: [UUID: Data],
+    finish: () throws -> Void = {}
+  ) throws {
+    let stale = Issue("A selected paper changed. Refresh the library and try again.")
+    var saved: [(url: URL, before: Data, after: Data)] = []
+    do {
+      for id in updates.keys.sorted() {
+        guard let original = metadata[id], let paper = updates[id], paper.id == id else {
+          throw stale
+        }
+        let url = record(id)
+        let after = try write(paper, to: url, expected: original)
+        saved.append((url, original, after))
+      }
+      try finish()
+    } catch {
+      var failed = 0
+      for item in saved.reversed() {
+        do { try save(item.before, to: item.url, expected: item.after) } catch { failed += 1 }
+      }
+      if failed > 0 {
+        throw Issue(
+          "Paper update interrupted. Could not restore \(failed) records. Review their metadata history before retrying."
+        )
+      }
+      throw error
+    }
+  }
+}

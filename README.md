@@ -12,7 +12,7 @@
 
 ![PaperTree library with nested tags, citation counts, notes, highlights and the selected paper’s abstract](docs/screenshots/library.png)
 
-Drop in PDFs or BibTeX. Add one paper to several collections. Double-click to read and highlight it in your PDF viewer.
+Drop in PDFs or BibTeX. Drag papers onto [collections](docs/Guide.md#collections) in the sidebar. Each paper can belong to several collections. Double-click to read and highlight it in your PDF viewer.
 
 ## Browse by venue and year
 

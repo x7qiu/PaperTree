@@ -13,7 +13,7 @@ Open **PaperTree**. PaperTree creates a library in **Documents/PaperTree Library
 1. Drop PDF or UTF-8 BibTeX files on the main pane, or use ⌘I. PaperTree copies PDFs. Your source files stay in place.
 2. Select a paper and choose **Edit** to correct metadata, set a citation key, or link related papers. Separate authors with semicolons. In **Conference or journal**, type two characters to see suggestions from other active papers. Choose a suggestion or type a new name. A BibTeX record without a PDF has an **Attach PDF** action.
 3. Double-click a PDF row or press ⌘O to read the library copy with the Mac’s default PDF app. Choose the default in Finder’s Get Info → Open with. Save highlights into that PDF. PaperTree periodically reindexes changed files and shows embedded text annotations in the inspector. Text selection depends on the PDF’s text layer and annotation geometry. There is no OCR or support for viewer-private annotation databases.
-4. Create nested collections from the sidebar. Use a selection’s context menu to toggle memberships, manage tags, rename PDFs, or export BibTeX. Removing a collection preserves papers and promotes its children. Trash is reversible and keeps all files on disk.
+4. Create nested collections from the sidebar. Drag one or more papers onto a collection to add them. Use the selection’s context menu to remove memberships, manage tags, rename PDFs, or export BibTeX. Removing a collection preserves papers and promotes its children. Trash is reversible and keeps all files on disk.
 5. Use ⌘F to [search papers and notes](#search-papers-and-notes). Filter by year range, any comma-separated venue substring, and all specified tags. A smart collection evaluates a saved filter over the whole active library. Recent lists show the latest 50 items.
 6. Press ⌘N with a paper selected to open its notes. Write Markdown, paste a screenshot, insert a template, link another paper, or insert the current PDF annotations. The [Live Editor](#write-notes) displays formatted Markdown as you type. History restores past note snapshots. Changes save after a short pause and when the window loses focus.
 7. ⌘T edits the tags assigned to the selected papers. ⇧⌘C copies BibTeX. The context menu also copies a single key. The importer handles ordinary braced, quoted and numeric fields. It does not expand BibTeX macros or resolve cross-references.
@@ -23,6 +23,12 @@ Open **PaperTree**. PaperTree creates a library in **Documents/PaperTree Library
 Click **Library**, **Collections**, **Smart Collections**, **Tags** or **Venues** to collapse or reopen a section. PaperTree remembers these choices on this Mac. The sidebar totals always cover the active library. The number above the paper list reflects the current search and filters.
 
 **Untagged** shows papers with no assigned tags. Add a tag by dragging, or select several papers and press ⌘T. They leave the list automatically. A parent tag counts a paper once even if it has several tags in that branch. Papers in Trash are excluded.
+
+### Collections
+
+Drag a paper onto a collection or subcollection. The highlighted row shows the destination. To add several papers together, select them first and drag any selected row. You can scroll the sidebar during a drag. Press **Escape** to cancel.
+
+Each paper keeps its original PDF and all existing memberships. PaperTree skips duplicates. **⌘Z** undoes only the new memberships and **⇧⌘Z** restores them. Smart Collections use saved filters and cannot accept drops.
 
 ### Venues and years
 
