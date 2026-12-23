@@ -422,8 +422,13 @@ struct Sidebar: View {
       }
       Section(isExpanded: $smartExpanded) {
         ForEach(s.catalog.folders.filter { $0.rule != nil }) { folder in
-          Label(folder.name, systemImage: "folder.badge.gearshape").tag(Source.folder(folder.id))
-            .contextMenu { FolderActions(folder: folder) }
+          HStack(spacing: 6) {
+            Label(folder.name, systemImage: "folder.badge.gearshape").lineLimit(1)
+            Spacer(minLength: 3)
+            if let rule = folder.rule { SmartCollectionCount(rule: rule) }
+          }
+          .tag(Source.folder(folder.id))
+          .contextMenu { FolderActions(folder: folder) }
         }
       } header: {
         header("Smart Collections", smart: true)

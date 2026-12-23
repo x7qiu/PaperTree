@@ -135,6 +135,7 @@ package struct VenueGroup: Identifiable, Equatable {
 package struct LibraryOverview {
   package private(set) var tags = [String]()
   package private(set) var tagMembers = [String: Set<UUID>]()
+  package private(set) var collectionMembers = [UUID: Set<UUID>]()
   package private(set) var untagged = Set<UUID>()
   package private(set) var activeCount = 0
   package private(set) var venues = [VenueGroup]()
@@ -147,8 +148,21 @@ package struct LibraryOverview {
     var years = [String: [String: Int]]()
     var names = [String: [String: Int]]()
     var normalized = [String: String]()
+    var parents = [UUID: UUID]()
+    for folder in catalog.folders where folder.rule == nil {
+      collectionMembers[folder.id] = []
+      parents[folder.id] = folder.parent
+    }
     for paper in papers.values where !paper.trashed {
       activeCount += 1
+      // Stop at an ancestor already counted for this paper, even when it
+      // belongs directly to both a parent and several of its children.
+      for id in paper.collections {
+        var current: UUID? = id
+        while let folder = current, collectionMembers[folder]?.insert(paper.id).inserted == true {
+          current = parents[folder]
+        }
+      }
       var ancestors = Set<String>()
       for tag in paper.tags where !tag.clean.isEmpty {
         var key = tag.canonical

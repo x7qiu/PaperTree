@@ -120,3 +120,72 @@ private func overview(_ papers: [Paper], catalog: Catalog = Catalog()) -> Librar
   #expect(try index.matches("venue:Fieldwork") == [p.id])
   #expect(try index.matches("venue:Measurement") == [p.id])
 }
+
+@Test func collectionCountsMatchBrowsingAfterNestingAndMembershipChanges() {
+  let root = Folder("Reading")
+  let a = Folder("A", parent: root.id)
+  let b = Folder("B", parent: root.id)
+  let leaf = Folder("Leaf", parent: a.id)
+  let empty = Folder("Empty")
+  let smart = Folder("Saved search", rule: Filter())
+  var catalog = Catalog()
+  catalog.folders = [root, a, b, leaf, empty, smart]
+
+  var shared = Paper(), nested = Paper(), direct = Paper(), trashed = Paper()
+  shared.collections = [root.id, a.id, b.id, leaf.id]
+  nested.collections = [leaf.id]
+  direct.collections = [root.id]
+  trashed.collections = [leaf.id]
+  trashed.trashed = true
+  let papers = [shared, nested, direct, trashed]
+  var members = overview(papers, catalog: catalog).collectionMembers
+  #expect(members[root.id] == [shared.id, nested.id, direct.id])
+  #expect(members[a.id] == [shared.id, nested.id])
+  #expect(members[b.id] == [shared.id])
+  #expect(members[empty.id] == [])
+  #expect(members[smart.id] == nil)
+
+  catalog.moveCollection(a.id, under: empty.id)
+  members = overview(papers, catalog: catalog).collectionMembers
+  #expect(members[root.id] == [direct.id, shared.id])
+  #expect(members[empty.id] == [shared.id, nested.id])
+  for folder in catalog.folders where folder.rule == nil {
+    let subtree = catalog.descendants(of: folder.id)
+    let expected = papers.filter { !$0.trashed && !$0.collections.isDisjoint(with: subtree) }
+    #expect(members[folder.id] == Set(expected.map(\.id)))
+  }
+}
+
+@Test func smartCountsUseSavedScopeFiltersAndActivePapers() async throws {
+  let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let url = directory.appendingPathComponent("index.sqlite")
+  let index = try SearchIndex(url: url)
+  var catalog = Catalog()
+  catalog.setVenueName("Example venue", display: "Sample")
+  let paper = entry("Example venue", "2025", tags: ["Methods"])
+  let old = entry("Example venue", "2023", tags: ["Methods"])
+  let gone = entry("Example venue", "2025", tags: ["Methods"], trash: true)
+  var papers = [paper.id: paper, old.id: old, gone.id: gone]
+  for p in papers.values { try index.update(p, notes: "Pinecone") }
+  let reader = try SearchReader(url: url)
+  var rule = Filter()
+  rule.venue = "Sample"
+  rule.tags = "Methods"
+  rule.from = "2024"
+  func count() async throws -> Int {
+    try await reader.count(
+      matching: rule, papers: papers, overview: LibraryOverview(papers: papers, catalog: catalog),
+      revision: index.revision)
+  }
+  #expect(try await count() == 1)
+  rule.query = "Pinecone"
+  rule.scope = .notes
+  #expect(try await count() == 1)
+  rule.scope = .pdf
+  #expect(try await count() == 0)
+  try index.indexPDF(paper.id, stamp: "1", body: "Pinecone", marks: [])
+  #expect(try await count() == 1)
+  papers[paper.id]?.trashed = true
+  #expect(try await count() == 0)
+}

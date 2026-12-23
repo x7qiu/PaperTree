@@ -1,5 +1,21 @@
 import Foundation
 
+extension SearchReader {
+  package func count(
+    matching rule: Filter, papers: [UUID: Paper], overview: LibraryOverview, revision: Int
+  ) throws -> Int {
+    let matches = try search(rule.query, scope: rule.scope, revision: revision).map { Set($0.keys) }
+    var total = 0
+    for paper in papers.values where !paper.trashed {
+      try Task.checkCancellation()
+      if rule.includes(paper, matching: matches, displayVenue: overview.venue(for: paper)) {
+        total += 1
+      }
+    }
+    return total
+  }
+}
+
 extension Catalog {
   package func manualCollection(_ id: UUID) -> Folder? {
     folders.first { $0.id == id && $0.rule == nil }

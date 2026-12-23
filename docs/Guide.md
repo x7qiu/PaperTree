@@ -26,6 +26,8 @@ Click **Library**, **Collections**, **Smart Collections**, **Tags** or **Venues*
 
 ### Collections
 
+The number beside a collection counts distinct papers in that collection and its subcollections. A paper filed in several of them counts once in the parent. Smart Collections show how many papers match their saved rules. Both totals exclude Trash and stay the same during temporary searches.
+
 Drag a collection onto another collection to make it a subcollection. A horizontal bar marks the new parent. The collection keeps its papers and subcollections. To move it back out, drop it on the **Collections** heading or the **Top level** target at the bottom of the sidebar. You can also drag to the sidebar’s left edge. Press **⌘Z** to undo a move or **⇧⌘Z** to redo it.
 
 Drag a paper onto a collection or subcollection. The highlighted row shows the destination. To add several papers together, select them first and drag any selected row. You can scroll the sidebar during a drag. Press **Escape** to cancel.

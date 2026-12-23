@@ -40,7 +40,13 @@ enum Panel: Identifiable {
     cachedOverview = value
     return value
   }
-  @Published var papers = [UUID: Paper]() { didSet { cachedOverview = nil } }
+  private var paperRevision = 0
+  @Published var papers = [UUID: Paper]() {
+    didSet {
+      cachedOverview = nil
+      paperRevision += 1
+    }
+  }
   @Published var catalog = Catalog() {
     didSet {
       cachedOverview = nil
@@ -112,6 +118,23 @@ enum Panel: Identifiable {
 
   var searchHits: [UUID: SearchHit]? { hits ?? smartHits }
 
+  // Moving a paper to Trash need not change the text index. Indexing a PDF
+  // need not change the paper record. Both can change a saved search.
+  struct SmartCountRequest: Equatable {
+    let rule: Filter
+    let papers: Int
+    let index: Int
+  }
+
+  func countRequest(for rule: Filter) -> SmartCountRequest {
+    SmartCountRequest(rule: rule, papers: paperRevision, index: index?.revision ?? -1)
+  }
+
+  func smartCount(_ request: SmartCountRequest) async throws -> Int? {
+    try await reader?.count(
+      matching: request.rule, papers: papers, overview: overview, revision: request.index)
+  }
+
   private func requestSearch(indexChanged: Bool = false) {
     guard let reader, let index else { return }
     if indexChanged && (searching || completedRevision == index.revision) { return }
@@ -152,7 +175,6 @@ enum Panel: Identifiable {
 
   var visible: [Paper] {
     let f = current
-    let descendants = f.map { catalog.descendants(of: $0.id) } ?? []
     let libraryInfo = overview
     let tagMembers: Set<UUID>
     if case .tag(let tag) = source {
@@ -169,11 +191,11 @@ enum Panel: Identifiable {
         return false
       }
       switch source {
-      case .folder:
+      case .folder(let id):
         if let rule = f?.rule {
           return rule.includes(p, matching: smart, displayVenue: libraryInfo.venue(for: p))
         }
-        return !p.collections.isDisjoint(with: descendants)
+        return libraryInfo.collectionMembers[id]?.contains(p.id) == true
       case .favorites: return p.favorite
       case .tag: return tagMembers.contains(p.id)
       case .untagged: return libraryInfo.untagged.contains(p.id)

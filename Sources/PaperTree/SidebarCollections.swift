@@ -18,7 +18,8 @@ struct SidebarCollections: View {
         }
         Image(systemName: "folder")
         Text(verbatim: row.folder.name).lineLimit(1).truncationMode(.tail)
-        Spacer(minLength: 0)
+        Spacer(minLength: 3)
+        SidebarCount(count: s.overview.collectionMembers[row.id]?.count ?? 0)
       }
       .padding(.leading, CGFloat(row.depth) * 12)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -38,5 +39,30 @@ struct SidebarCollections: View {
       }
     }
     .onChange(of: s.library?.root) { expanded.removeAll() }
+  }
+}
+
+struct SmartCollectionCount: View {
+  @EnvironmentObject private var s: Store
+  let rule: Filter
+  @ViewState private var count: Int?
+
+  var body: some View {
+    let request = s.countRequest(for: rule)
+    Group {
+      if let count {
+        SidebarCount(count: count)
+      } else {
+        Text("—").font(.caption).foregroundStyle(.secondary)
+          .accessibilityLabel("Count unavailable")
+      }
+    }
+    .task(id: request, priority: .utility) {
+      // Coalesce changes during imports and PDF indexing.
+      try? await Task.sleep(for: .milliseconds(150))
+      guard !Task.isCancelled else { return }
+      let result = try? await s.smartCount(request)
+      if !Task.isCancelled { count = result }
+    }
   }
 }
