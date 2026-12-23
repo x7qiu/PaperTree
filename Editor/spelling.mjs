@@ -1,5 +1,6 @@
 import { ViewPlugin, Decoration } from "@codemirror/view"
 import { syntaxTree } from "@codemirror/language"
+import { paperID } from "./citations.mjs"
 
 const technical = new Set([
   "InlineCode",
@@ -21,7 +22,10 @@ export function prose(state, from, to) {
     from,
     to,
     enter(node) {
-      if (!technical.has(node.name)) return
+      if (node.name === "Link") {
+        const url = node.node.getChild("URL")
+        if (!url || !paperID(state.sliceDoc(url.from, url.to))) return
+      } else if (!technical.has(node.name)) return
       const start = Math.max(node.from, from)
       const end = Math.min(node.to, to)
       result.push(text.slice(offset - from, start - from), " ".repeat(end - start))

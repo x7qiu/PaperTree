@@ -1,6 +1,7 @@
 import { StateField } from "@codemirror/state"
 import { Decoration, EditorView, WidgetType } from "@codemirror/view"
 import { syntaxTree } from "@codemirror/language"
+import { paperID } from "./citations.mjs"
 
 let tableRenderer
 function renderTable(text) {
@@ -211,7 +212,11 @@ function build(state) {
             new PreviewWidget("image", destination, doc.sliceString(start, labelEnd), to - from),
           )
         } else if (name === "Link" && /^(https?:\/\/|papertree:\/\/paper\/)/i.test(destination)) {
-          mark(start, labelEnd, "link", { "data-href": destination, title: "⌘-click to open" })
+          if (paperID(destination) && !editing) {
+            mark(start, labelEnd, "citation", { "data-href": destination })
+          } else {
+            mark(start, labelEnd, "link", { "data-href": destination, title: "⌘-click to open" })
+          }
           if (!editing) {
             replace(from, start)
             replace(labelEnd, to)

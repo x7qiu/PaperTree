@@ -107,10 +107,7 @@ struct NoteView: View {
               }
             ) { p in
               Button(p.title) {
-                insert(
-                  "[\(p.title.replacingOccurrences(of:"]",with:"\\]"))](papertree://paper/\(p.id.uuidString))",
-                  inline: true
-                )
+                insert(p.noteCitation, inline: true)
               }
             }
           }
@@ -142,11 +139,14 @@ struct NoteView: View {
           addImage: addImage)
       } else if let lib {
         NoteEditor(
-          session: editor, text: text, version: version, source: source, fontSize: $fontSize,
+          session: editor, store: s, key: key, text: text, version: version, source: source,
+          fontSize: $fontSize,
           checkSpelling: checkSpelling,
           folder: lib.directory(key.id), edit: edit, flush: flush, addImage: addImage
         ) { id in
-          if s.papers[id] != nil { openWindow(value: NoteKey(id: id, root: key.root)) }
+          if s.library?.root == key.root, s.papers[id]?.trashed == false {
+            openWindow(value: NoteKey(id: id, root: key.root))
+          }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         Spacer()
@@ -154,6 +154,9 @@ struct NoteView: View {
       Divider()
       HStack {
         Text("\(text.split(whereSeparator:\.isWhitespace).count) words")
+        if !editor.failed {
+          Text("Type @ to cite a paper").foregroundStyle(Color.mutedInk)
+        }
         Spacer()
         if !conflict.isEmpty {
           Label("Check changes", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
@@ -188,6 +191,8 @@ struct NoteView: View {
         dismiss()
       }
     }
+    .onChange(of: s.noteJump?.id, initial: true) { _, _ in revealBacklink() }
+    .onChange(of: editor.ready) { _, _ in revealBacklink() }
     .onChange(of: s.refreshID) { _, _ in load() }
     .onDisappear {
       flush()
@@ -226,6 +231,16 @@ struct NoteView: View {
       }.frame(width: 480, height: 400).padding(20)
     }
   }
+  private func revealBacklink() {
+    guard editor.ready, let jump = s.noteJump, jump.key == key else { return }
+    s.noteJump = nil
+    if let link = jump.link.resolved(in: text) {
+      editor.reveal(link)
+    } else {
+      s.message = "This reference is no longer in the note."
+    }
+  }
+
   func load(force: Bool = false) {
     guard let lib, force || (!dirty && conflict.isEmpty) else { return }
     do {

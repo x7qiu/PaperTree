@@ -53,7 +53,9 @@ Select one or more papers and press **⌘N**. Each note opens in its own tab. Cl
 </tr>
 </table>
 
-Paste screenshots. ⌘-click a paper link to open its notes. Use **Tab** and **Shift+Tab** to move list items. Adjust text size with **⌘+** and **⌘−**.
+Type **@** to cite another paper. Hover to preview it. ⌘-click to open its notes. In **Referenced in Notes**, click an excerpt to [jump back to the paragraph](docs/Guide.md#link-papers-in-notes).
+
+Paste screenshots. Use **Tab** and **Shift+Tab** to move list items. Adjust text size with **⌘+** and **⌘−**.
 
 Notes autosave as <code>notes.md</code>. Press **⌘S** to save immediately. Restore earlier versions from **History**. [Editing shortcuts](docs/Guide.md#write-notes)
 

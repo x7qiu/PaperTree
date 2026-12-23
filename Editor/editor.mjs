@@ -8,6 +8,7 @@ import { live } from "./decorations.mjs"
 import { listTab } from "./lists.mjs"
 import { caretRepair } from "./caret.mjs"
 import { spellcheck } from "./spelling.mjs"
+import { citations, revealParagraph } from "./citations.mjs"
 
 const send = (body) => window.webkit.messageHandlers.notes.postMessage(body)
 const style = HighlightStyle.define([
@@ -99,6 +100,7 @@ function load({ text, source, enabled, version, checkSpelling }) {
       placeholder("Write a note…"),
       caretRepair,
       handlers,
+      citations,
       keymap.of([
         { key: "Mod-b", run: () => command("bold") },
         { key: "Mod-i", run: () => command("italic") },
@@ -137,4 +139,7 @@ function setFontSize(size) {
   document.documentElement.style.setProperty("--note-size", size + "px")
   view?.requestMeasure()
 }
-window.paperTree = { load, configure, command, correct, setFontSize }
+function reveal(first, last) {
+  if (view) revealParagraph(view, first, last)
+}
+window.paperTree = { load, configure, command, correct, setFontSize, reveal }

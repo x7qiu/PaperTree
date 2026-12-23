@@ -58,6 +58,7 @@ private struct PaperDetails: View {
           heading
           actions
           CitationLinks(paper: paper)
+          backlinks
           Divider()
           abstractSection
           Divider()
@@ -83,6 +84,47 @@ private struct PaperDetails: View {
     .task(id: s.detailStamp(paper.id)) { await loadPreview() }
     .sheet(isPresented: $editing) {
       AbstractEditor(paper: paper, initial: abstract)
+    }
+  }
+
+  @ViewBuilder private var backlinks: some View {
+    let links = s.noteBacklinks(to: paper.id)
+    if !links.isEmpty {
+      let groups = Dictionary(grouping: links, by: \.source)
+      let sources = groups.keys.compactMap { s.papers[$0] }.sorted {
+        $0.title.localizedStandardCompare($1.title) == .orderedAscending
+      }
+      Divider()
+      VStack(alignment: .leading, spacing: 10) {
+        HStack {
+          Text("Referenced in Notes").font(.headline)
+          Spacer()
+          Text(links.count.formatted()).font(.callout.monospacedDigit()).foregroundStyle(Color.pine)
+        }
+        ForEach(sources) { source in
+          Text(verbatim: source.title).font(.callout.weight(.semibold)).lineLimit(2)
+          ForEach(groups[source.id] ?? []) { link in
+            Button {
+              let key = NoteKey(id: source.id, root: library.root)
+              s.noteJump = Store.NoteJump(key: key, link: link)
+              openWindow(value: key)
+            } label: {
+              VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                  Text(verbatim: link.heading.isEmpty ? "Line \(link.firstLine)" : link.heading)
+                    .lineLimit(1)
+                  Spacer()
+                  Image(systemName: "arrow.up.right")
+                }.font(.caption.weight(.semibold)).foregroundStyle(Color.pine)
+                Text(verbatim: link.excerpt).font(.callout).foregroundStyle(Color.mutedInk)
+                  .lineLimit(4).multilineTextAlignment(.leading)
+              }
+              .padding(10).background(Color.pine.opacity(0.065), in: RoundedRectangle(cornerRadius: 8))
+              .contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Open this paragraph in \(source.title)")
+          }
+        }
+      }
     }
   }
 

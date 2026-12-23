@@ -245,3 +245,109 @@ body .cm-editor.source {
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
 }
+
+/* Paper references keep their Markdown label and use the note's color scheme. */
+.pt-citation {
+  background: var(--wash);
+  color: var(--accent);
+  border-radius: 0.45em;
+  padding: 0.08em 0.36em;
+  font-size: 0.92em;
+  font-weight: 550;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.pt-citation:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.cm-line.pt-backlink {
+  background-color: var(--wash);
+  box-shadow: inset 3px 0 var(--accent);
+  animation: pt-arrive 2.2s ease-out forwards;
+}
+@keyframes pt-arrive {
+  65% { background-color: var(--wash); }
+  100% { background-color: transparent; box-shadow: inset 3px 0 transparent; }
+}
+body .cm-editor .cm-tooltip.pt-suggestions,
+body .cm-editor .cm-tooltip-hover:has(.pt-paper-preview) {
+  background: var(--page);
+  color: var(--ink);
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  box-shadow: 0 6px 22px rgb(0 0 0 / 16%);
+  overflow: hidden;
+  font: 14px/1.4 -apple-system, sans-serif;
+}
+body .cm-editor .cm-tooltip.pt-suggestions > ul {
+  width: min(420px, 88vw);
+  max-height: min(290px, 45vh);
+  font: inherit;
+  padding: 4px;
+  box-sizing: border-box;
+}
+body .cm-editor .cm-tooltip.pt-suggestions > ul > li {
+  padding: 7px 10px;
+  border-radius: 8px;
+  line-height: 1.45;
+}
+body .cm-editor .cm-tooltip.pt-suggestions > ul > li[aria-selected] {
+  background: var(--wash);
+  color: var(--accent);
+}
+.pt-suggestions .cm-completionLabel,
+.pt-suggestions .cm-completionDetail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 550;
+}
+body .pt-suggestions .cm-completionDetail {
+  margin: 1px 0 0;
+  font: 12px/1.4 -apple-system, sans-serif;
+  color: var(--dim);
+}
+.pt-paper-preview {
+  box-sizing: border-box;
+  width: min(355px, 85vw);
+  max-height: 70vh;
+  overflow: auto;
+  padding: 14px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.pt-paper-preview strong,
+.pt-paper-preview .pt-authors,
+.pt-paper-preview p,
+.pt-paper-preview .pt-preview-tags {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.pt-paper-preview strong { font-size: 15px; }
+.pt-paper-preview .pt-authors {
+  color: var(--dim);
+  font-size: 12px;
+  margin-top: 4px;
+  -webkit-line-clamp: 2;
+}
+.pt-paper-preview p { margin: 10px 0; -webkit-line-clamp: 4; font-size: 13px; }
+.pt-publication, .pt-preview-tags {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 12px;
+  margin-bottom: 5px;
+}
+.pt-preview-tags { margin-top: 8px; }
+.pt-preview-actions { display: flex; gap: 8px; margin-top: 12px; }
+.pt-preview-actions button {
+  border: none;
+  border-radius: 7px;
+  padding: 6px 12px;
+  font: 550 13px -apple-system, sans-serif;
+  color: var(--accent);
+  background: var(--wash);
+  cursor: pointer;
+}
+.pt-preview-actions button:hover { color: var(--page); background: var(--accent); }

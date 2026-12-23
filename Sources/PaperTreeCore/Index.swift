@@ -24,6 +24,13 @@ package final class SearchIndex {
       "CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(text, aliases, owner, kind UNINDEXED, page UNINDEXED, tokenize='unicode61 remove_diacritics 2')"
     )
     try run("CREATE VIRTUAL TABLE IF NOT EXISTS terms USING fts5vocab(passages, 'row')")
+    try run(
+      """
+      CREATE TABLE IF NOT EXISTS note_links(
+        source TEXT, target TEXT, block INTEGER, firstLine INTEGER, lastLine INTEGER,
+        heading TEXT, excerpt TEXT, PRIMARY KEY(source,target,block))
+      """)
+    try run("CREATE INDEX IF NOT EXISTS note_links_target ON note_links(target)")
     try run("DROP TABLE IF EXISTS documents")
   }
   fileprivate init(reader url: URL) throws {
@@ -100,7 +107,9 @@ package final class SearchIndex {
     if let displayVenue, displayVenue.canonical != p.venue.canonical {
       fields.append((.venue, displayVenue))
     }
-    let signature = digest(
+    // Reindex existing linked notes once, even when the source text is unchanged.
+    let linkVersion = notes.localizedCaseInsensitiveContains("papertree://paper/") ? "links1:" : ""
+    let signature = linkVersion + digest(
       try JSONEncoder().encode(fields.map { [$0.0.rawValue, $0.1] } + [["notes", notes]]))
     var current = false
     try run("SELECT signature FROM entries WHERE id=?", [p.id.uuidString]) {
@@ -117,8 +126,34 @@ package final class SearchIndex {
       try remove(p.id, pdf: false)
       for (field, value) in fields { try add(p.id, field, value) }
       try add(p.id, .notes, notes)
+      try run("DELETE FROM note_links WHERE source=?", [p.id.uuidString])
+      for link in NoteBacklink.parse(notes, source: p.id) {
+        try run(
+          """
+          INSERT INTO note_links(source,target,block,firstLine,lastLine,heading,excerpt)
+          VALUES (?,?,?,?,?,?,?)
+          """,
+          [p.id.uuidString, link.target.uuidString, String(link.block), String(link.firstLine),
+           String(link.lastLine), link.heading, link.excerpt])
+      }
     }
     vocabulary = nil
+  }
+
+  package func backlinks(to target: UUID) throws -> [NoteBacklink] {
+    var links = [NoteBacklink]()
+    try run(
+      """
+      SELECT source,block,firstLine,lastLine,heading,excerpt FROM note_links
+      WHERE target=? ORDER BY source,firstLine,block
+      """, [target.uuidString]
+    ) { row in
+      guard let source = UUID(uuidString: row[0]), let block = Int(row[1]),
+        let start = Int(row[2]), let end = Int(row[3]) else { return }
+      links.append(NoteBacklink(source: source, target: target, heading: row[4],
+        excerpt: row[5], firstLine: start, lastLine: end, block: block))
+    }
+    return links
   }
 
   package func cached(_ id: UUID) throws -> (String, [Highlight])? {

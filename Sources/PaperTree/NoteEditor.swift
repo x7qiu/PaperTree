@@ -9,6 +9,15 @@ import WebKit
   @Published var failed = false
   weak var web: NoteWebView?
 
+  func reveal(_ link: NoteBacklink) {
+    guard ready, let web else { return }
+    web.window?.makeFirstResponder(web)
+    web.callAsyncJavaScript(
+      "window.paperTree.reveal(first, last)",
+      arguments: ["first": link.firstLine, "last": link.lastLine], in: nil, in: .page,
+      completionHandler: nil)
+  }
+
   func command(_ name: String, text: String = "") {
     guard ready, let web, web.enabled else { return }
     web.window?.makeFirstResponder(web)
@@ -82,6 +91,8 @@ final class NoteWebView: WKWebView {
 
 struct NoteEditor: NSViewRepresentable {
   let session: NoteEditorSession
+  let store: Store
+  let key: NoteKey
   let text: String
   let version: Int
   let source: Bool
@@ -102,6 +113,7 @@ struct NoteEditor: NSViewRepresentable {
     var fontSize: Int?
     var enabled: Bool?
     var checkSpelling: Bool?
+    var suggestionTask: Task<Void, Never>?
     init(_ parent: NoteEditor) { self.parent = parent }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -198,9 +210,42 @@ struct NoteEditor: NSViewRepresentable {
         }
         return
       }
-      var response: String?
+      if action == "papers", let query = body["query"] as? String, query.count <= 160 {
+        suggestionTask?.cancel()
+        let store = parent.store, key = parent.key
+        suggestionTask = Task {
+          let results = try? await store.citationSuggestions(query, excluding: key.id)
+          guard !Task.isCancelled, store.library?.root == key.root, let results else {
+            replyHandler([], nil)
+            return
+          }
+          replyHandler(results.map { paper in
+            ["title": paper.title, "markdown": paper.noteCitation,
+             "detail": [paper.first, paper.year, store.overview.venue(for: paper)]
+               .filter { !$0.isEmpty }.joined(separator: " · ")]
+          }, nil)
+        }
+        return
+      }
+      var response: Any?
       defer { replyHandler(response, nil) }
       switch action {
+      case "paperPreview", "paperPDF":
+        let store = parent.store
+        guard store.library?.root == parent.key.root, let raw = body["id"] as? String,
+          let id = UUID(uuidString: raw), let paper = store.papers[id], !paper.trashed
+        else { return }
+        if action == "paperPDF" {
+          if !paper.file.isEmpty { store.openPDF(paper) }
+          return
+        }
+        let abstract = paper.abstract.clean.isEmpty
+          ? PaperAbstract.extract(from: store.preview(id).body) ?? "" : paper.abstract.clean
+        response = [
+          "title": paper.title, "authors": paper.authors, "year": paper.year,
+          "venue": store.overview.venue(for: paper), "tags": paper.displayTags,
+          "abstract": String(abstract.prefix(500)), "pdf": !paper.file.isEmpty,
+        ] as [String: Any]
       case "suggest":
         if checkSpelling == true, enabled == true, let word = body["word"] as? String {
           (message.webView as? NoteWebView)?.spelling.pending = word
@@ -259,6 +304,7 @@ struct NoteEditor: NSViewRepresentable {
   }
 
   static func dismantleNSView(_ web: NoteWebView, coordinator: Coordinator) {
+    coordinator.suggestionTask?.cancel()
     web.configuration.userContentController.removeScriptMessageHandler(
       forName: "notes", contentWorld: .page)
     web.spelling.close()

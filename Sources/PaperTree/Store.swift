@@ -78,6 +78,12 @@ enum Panel: Identifiable {
   @Published var indexing = false
   @Published private(set) var transferring = false
   var pendingNotes = Set<NoteKey>()
+  struct NoteJump: Identifiable {
+    let id = UUID()
+    let key: NoteKey
+    let link: NoteBacklink
+  }
+  @Published var noteJump: NoteJump?
   @Published private(set) var papersWithNotes = Set<UUID>()
   @Published private(set) var marks = [UUID: [Highlight]]()
   @Published var library: Library?
@@ -271,6 +277,7 @@ enum Panel: Identifiable {
     index = db
     catalogData = json
     catalog = settings
+    noteJump = nil
     library = lib
     metadata = [:]
     papers = [:]
@@ -401,6 +408,24 @@ enum Panel: Identifiable {
     lastWarning = warning
   }
   func detailStamp(_ id: UUID) -> [Double] { stamps[id] ?? [] }
+
+  func noteBacklinks(to id: UUID) -> [NoteBacklink] {
+    ((try? index?.backlinks(to: id)) ?? []).filter { papers[$0.source]?.trashed == false }
+  }
+
+  func citationSuggestions(_ query: String, excluding id: UUID) async throws -> [Paper] {
+    guard let reader, let index else { return [] }
+    let matches = try await reader.search(query, scope: .metadata, revision: index.revision)
+    guard self.index === index else { return [] }
+    let candidates = matches.map { $0.keys.compactMap { papers[$0] } } ?? Array(papers.values)
+    let ranked = candidates.filter { !$0.trashed && $0.id != id }.sorted { a, b in
+      let left = matches?[a.id]?.score ?? 0, right = matches?[b.id]?.score ?? 0
+      if left != right { return left > right }
+      if matches == nil { return (a.opened ?? a.added) > (b.opened ?? b.added) }
+      return a.title.localizedStandardCompare(b.title) == .orderedAscending
+    }
+    return Array(ranked.prefix(8))
+  }
 
   func preview(_ id: UUID) -> (body: String, notes: String) {
     let stamp = stamps[id]?.last ?? 0

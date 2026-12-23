@@ -65,6 +65,16 @@ The Live Editor displays headings, emphasis, quotes, lists, tables, local images
 - Paste a screenshot or use **Insert → Insert Image…**. Images are stored as PNG files under the paper’s `Images/` folder. Use **Insert → Link Paper** to insert a reference at the cursor. ⌘-click a link to open it.
 - Use **History** to restore a saved version. PaperTree keeps the current version in history before restoring. The note remains a plain `notes.md` file.
 
+### Link papers in notes
+
+Type **@** in a note to see recent papers. Keep typing a title, author, year, tag, or keyword to search your library. Use **↑** and **↓** to choose a match, then press **Return** or click it. **Escape** dismisses the list. You can also use **Insert → Link Paper**.
+
+The Live Editor shows an author–year citation. Hover for details and quick access to the PDF, when attached, or the paper’s notes. **⌘-click** opens the notes in a tab. In Source, the citation is a Markdown link. You can edit its label without changing the paper ID.
+
+Select the cited paper in your library. **Referenced in Notes** groups saved mentions by source paper. Click an excerpt to open the note and briefly highlight the paragraph. Citing the same paper twice in one paragraph creates one backlink. Separate paragraphs and list items each have their own backlink.
+
+Backlinks use the local search index. Existing paper links keep their labels. Editing or removing a link updates the list when the note saves. PaperTree skips notes in Trash and leaves the cited paper’s files unchanged.
+
 ## Import a revised paper
 
 Drop files into PaperTree or press ⌘I. When a PDF matches a previous import, DOI or arXiv ID, PaperTree compares the library and incoming copies. An exact title match also prompts you and offers **Import Separately** for distinct papers.
