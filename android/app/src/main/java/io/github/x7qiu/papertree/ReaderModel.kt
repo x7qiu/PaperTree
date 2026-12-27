@@ -111,6 +111,8 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
     var tab by mutableIntStateOf(0)
     var selected by mutableStateOf<String?>(null)
     var lastSync by mutableLongStateOf(prefs.getLong("synced", 0))
+    internal val updater = AppUpdater(app, viewModelScope)
+    private var requestedUpdate = false
     private var requestedBrowse = false
 
     init {
@@ -158,17 +160,28 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun beginAuthorization(browse: Boolean) {
+    fun beginAuthorization(browse: Boolean, update: Boolean = false) {
+        requestedUpdate = update
+        if (update) updater.begin()
         requestedBrowse = browse
     }
 
     fun authorized(token: String) {
+        if (requestedUpdate) {
+            updater.check(Drive(token))
+            return
+        }
         client = Drive(token)
         needsLogin = false
         if (requestedBrowse || root.value.isEmpty()) browse(listOf(googleRoot)) else refresh()
     }
 
     fun failedAuth() {
+        if (requestedUpdate) {
+            if (updater.state == UpdateState.Authorizing)
+                updater.fail("Google Drive authorization was cancelled or unavailable.")
+            return
+        }
         needsLogin = true
         message = "Drive access unavailable. Reconnect to refresh or continue offline."
     }

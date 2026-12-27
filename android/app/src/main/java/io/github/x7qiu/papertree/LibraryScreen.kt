@@ -56,7 +56,7 @@ private val dark =
     )
 
 @Composable
-fun PaperTree(vm: ReaderModel, connect: (Boolean) -> Unit) {
+fun PaperTree(vm: ReaderModel, checkUpdates: () -> Unit, connect: (Boolean) -> Unit) {
     val root by vm.rootId.collectAsStateWithLifecycle()
     val records by vm.papers.collectAsStateWithLifecycle(emptyList())
     val papers = remember(records, root) { records.filter { it.root == root } }
@@ -73,6 +73,7 @@ fun PaperTree(vm: ReaderModel, connect: (Boolean) -> Unit) {
     val downloads = remember(saved) { saved.associateBy { it.paperKey } }
     val progress = remember(recent) { recent.associateBy { it.paperKey } }
     MaterialTheme(colorScheme = if (useDark) dark else light) {
+        UpdateDialog(vm.updater, checkUpdates)
         key(root) {
             Surface(Modifier.fillMaxSize()) {
                 Column(Modifier.safeDrawingPadding().imePadding()) {
@@ -114,8 +115,17 @@ fun PaperTree(vm: ReaderModel, connect: (Boolean) -> Unit) {
                                     PdfScreen(vm, reader)
                                 }
                             folders != null -> ChooseFolder(vm, folders)
-                            root.isEmpty() -> Welcome { connect(true) }
-                            else -> LibraryScreen(vm, papers, downloads, progress, index, connect)
+                            root.isEmpty() -> Welcome(checkUpdates) { connect(true) }
+                            else ->
+                                LibraryScreen(
+                                    vm,
+                                    papers,
+                                    downloads,
+                                    progress,
+                                    index,
+                                    checkUpdates,
+                                    connect,
+                                )
                         }
                         if (vm.noteTabs.isNotEmpty()) NoteTabs(vm, byKey)
                         val target = vm.previewKey
@@ -129,7 +139,7 @@ fun PaperTree(vm: ReaderModel, connect: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun Welcome(connect: () -> Unit) {
+private fun Welcome(checkUpdates: () -> Unit, connect: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             Modifier.widthIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(30.dp),
@@ -152,10 +162,11 @@ private fun Welcome(connect: () -> Unit) {
             )
             Button(connect, Modifier.fillMaxWidth()) { Text("Connect Google Drive") }
             Text(
-                "Google grants read access across Drive. PaperTree only downloads files from the library you choose. Reading progress stays on this device.",
+                "Google grants read access across Drive. PaperTree reads your selected library and checks PaperTree Updates only when asked. Reading progress stays on this device.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            TextButton(onClick = checkUpdates) { Text("Check for Updates") }
         }
     }
 }
@@ -207,6 +218,7 @@ private fun LibraryScreen(
     saved: Map<String, Download>,
     recent: Map<String, Progress>,
     index: BrowseIndex,
+    checkUpdates: () -> Unit,
     connect: (Boolean) -> Unit,
 ) {
     val facet = index.byId[vm.filter]
@@ -297,6 +309,14 @@ private fun LibraryScreen(
                                             menu = false
                                             appearanceDialog = true
                                         },
+                                    )
+                                    DropdownMenuItem(
+                                        { Text("Check for Updates") },
+                                        {
+                                            menu = false
+                                            checkUpdates()
+                                        },
+                                        leadingIcon = { Icon(Icons.Outlined.SystemUpdate, null) },
                                     )
                                     DropdownMenuItem(
                                         { Text("Choose another library") },

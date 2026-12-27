@@ -11,6 +11,7 @@ data class CloudFile(
     val folder: Boolean,
     val revision: String = "",
     val sha256: String = "",
+    val size: Long? = null,
 )
 
 interface ReadSource {

@@ -18,8 +18,8 @@ class Expired : IOException("Reconnect Google Drive to refresh.")
 
 class Paused : IOException("Automatic updates paused until Wi-Fi is available.")
 
-// The transport exposes GET only. The folder browser requests folder names, never
-// documents outside the selected tree. File IDs come only from Drive listings.
+// GET only. The updater uses a separate, explicitly named folder in My Drive.
+// File IDs come from Drive listings, never from a link in a note or a PDF.
 class Drive(
     private val token: String,
     private val base: HttpUrl = "https://www.googleapis.com/drive/v3/files".toHttpUrl(),
@@ -45,11 +45,19 @@ class Drive(
 
     fun folders(parent: String) = list(parent, true)
 
-    private fun list(parent: String, foldersOnly: Boolean): List<CloudFile> {
+    fun updateFolder(): CloudFile? = list("root", true, updatesOnly = true).named(UPDATE_FOLDER)
+
+    private fun list(
+        parent: String,
+        foldersOnly: Boolean,
+        updatesOnly: Boolean = false,
+    ): List<CloudFile> {
         require(parent.matches(Regex("[A-Za-z0-9_-]+")))
         val result = mutableListOf<CloudFile>()
         val folder = "application/vnd.google-apps.folder"
-        val filter = if (foldersOnly) " and mimeType = '$folder'" else ""
+        val filter =
+            (if (foldersOnly) " and mimeType = '$folder'" else "") +
+                (if (updatesOnly) " and name = '$UPDATE_FOLDER'" else "")
         var next = ""
         do {
             val url =
@@ -58,7 +66,7 @@ class Drive(
                     .addQueryParameter("q", "'$parent' in parents and trashed = false$filter")
                     .addQueryParameter(
                         "fields",
-                        "nextPageToken,incompleteSearch,files(id,name,mimeType,version,headRevisionId,sha256Checksum)",
+                        "nextPageToken,incompleteSearch,files(id,name,mimeType,version,headRevisionId,sha256Checksum,size)",
                     )
                     .addQueryParameter("pageSize", "1000")
                     .apply { if (next.isNotEmpty()) addQueryParameter("pageToken", next) }
@@ -82,6 +90,7 @@ class Drive(
                             item.optString("headRevisionId").ifEmpty { item.optString("version") }
                         },
                         sha,
+                        item.optString("size").toLongOrNull(),
                     )
             }
         } while (next.isNotEmpty())

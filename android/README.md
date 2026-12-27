@@ -18,11 +18,21 @@ Review the SDK agreement when prompted. The debug build uses the debug certifica
 1. Run `./private-build.sh --fingerprint` to check your existing key. **Only on a new setup**, use `./private-build.sh --create-key` once. The default private directory is `~/Library/Application Support/PaperTree Android/`. Set `PAPERTREE_SIGNING_DIR` to choose a different private directory before creating a key.
 2. Securely back up both `reader.p12` and `password`. They are stored together with owner-only permissions. Anyone with both files can sign updates. Keep them outside your repository and library.
 3. Run `./private-build.sh` to test, lint, build, sign, and verify the APK. Install `builds/PaperTree.apk` from the private directory on each device. For USB debugging, use `"$ANDROID_HOME/platform-tools/adb" install -r "$HOME/Library/Application Support/PaperTree Android/builds/PaperTree.apk"` with one authorized device connected.
-4. Keep the same signing identity for upgrades. Increase `versionCode` for each distributed build. The Android workflow builds a debug APK on the runner without publishing it. Mac releases remain separate.
+4. Keep the same signing identity for upgrades. Increase both `versionCode` and the three-part `versionName` for each release. The Android workflow builds a debug APK on the runner without publishing it. Mac releases remain separate.
+
+## Check for Updates on Android
+
+Install version 1.2.0 or later once over your previous version. Keep the existing app installed to preserve downloads and reading positions.
+
+1. On the Mac, use option 3 in the helper below to place a signed release in **My Drive → PaperTree Updates**. Keep this folder private and separate from the paper library. Wait for Drive to finish syncing.
+2. In the Android library, open **⋮ → Check for Updates**. The same button is available on the welcome screen. The check reads file metadata using your existing read-only Drive authorization. It does not switch libraries or download an APK automatically.
+3. Choose **Download** to fetch the newer release, then **Install update**. If prompted, open Android settings to allow installs from PaperTree. Return to the app and confirm the update in Android’s installer. You can turn the permission off afterward.
+
+The updater looks for a single folder named `PaperTree Updates` directly under My Drive and ignores shortcuts. It compares `PaperTree-X.Y.Z.apk` filenames numerically. The APK must match Drive's SHA-256 and file size, the expected package and version name, and the installed signing certificate. Its Android version code must increase. The installer receives a temporary read grant for the downloaded APK only. Duplicate latest versions or failed checks stop the update. If the app closes during permission setup, check again after returning.
 
 ## Update a phone or tablet from the Mac
 
-After building, double-click [Update PaperTree.command](<Update PaperTree.command>) in Finder. The helper verifies the package and signing certificate before offering three options. Install over the existing app to keep downloads, reading positions, and library settings. After upgrading from 1.0, refresh once while online to get collection IDs and the folder tree.
+After building, double-click [Update PaperTree.command](<Update PaperTree.command>) in Finder. The helper verifies the package and signing certificate before offering the following options. After upgrading from 1.0, refresh once while online to get collection IDs and the folder tree.
 
 1. **USB or paired Wi-Fi.** Enable debugging on the device, authorize this Mac, and select the device number in the helper. It runs `adb install -r` on that device only.
 2. **Pair with a code.** Put both devices on the same trusted Wi-Fi. On Android 11 or later, open **Developer options → Wireless debugging → Pair device with pairing code**. Keep the popup open. Enter its **IP address and port** in the Mac helper, then enter the six-digit code at the ADB prompt. If the tablet is already listed as paired, use option 1 instead.
@@ -33,7 +43,7 @@ If pairing succeeds but the tablet does not appear automatically, enter **IP add
 
 If Android shows `172.19.0.1`, it may be showing [Clash Meta’s VPN address](https://github.com/MetaCubeX/ClashMetaForAndroid/blob/main/service/src/main/java/com/github/kr328/clash/service/TunService.kt#L215). Note the tablet’s Wi-Fi IPv4 address in its connected network settings before opening the pairing popup. The helper asks for that address and keeps the displayed port. Use a fresh pairing code if you reopen the popup.
 
-The helper runs on the Mac. The reader requests no new Android installation or Drive write permissions.
+Only the Mac helper publishes APKs. The Android reader requests permission to launch Android's installer. It has no Drive write permissions.
 
 ## Connect Google Drive
 
@@ -41,7 +51,7 @@ Use a device with Google Play services and the Google account that can access yo
 
 1. Visit [Google Cloud personal setup](https://console.cloud.google.com/auth/overview/personal) and create a dedicated personal project. Enable the [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com).
 2. Create an Android OAuth client with package `io.github.x7qiu.papertree` and the SHA-1 from `./private-build.sh --fingerprint`. A local debug build needs a different client with the SHA-1 from `./gradlew signingReport`. No client secret belongs in the app.
-3. Tap **Connect Google Drive**. Grant [read access](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). Google grants access across Drive. PaperTree browses My Drive folders and limits file downloads to the selected library. It uses GET requests and never uploads a file.
+3. Tap **Connect Google Drive**. Grant [read access](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). Google grants access across Drive. PaperTree browses My Drive folders, reads the chosen library, and checks the separate updates folder on request. It uses GET requests and never uploads a file.
 4. Choose the folder containing `Papers`. Do not select the `Papers` subfolder. Wait for the first refresh. To change libraries or reconnect, use the overflow menu.
 
 If the account is managed by an organization, its administrator may restrict Drive access. If authorization fails, check the account, package name, signing fingerprint, and API enablement first.

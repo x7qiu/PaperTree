@@ -43,10 +43,17 @@ class MainActivity : ComponentActivity() {
             if (token.isNullOrBlank()) model.failedAuth() else model.authorized(token)
         }
 
-    private fun connect(browse: Boolean, interactive: Boolean) {
-        if (authorizing || model.busy.isNotBlank()) return
+    private fun connect(browse: Boolean, interactive: Boolean, update: Boolean = false) {
+        if (authorizing) {
+            if (update)
+                model.updater.fail(
+                    "The current Google sign-in is still in progress. Retry shortly."
+                )
+            return
+        }
+        if (!update && (model.busy.isNotBlank() || model.updater.state != null)) return
         authorizing = true
-        model.beginAuthorization(browse)
+        model.beginAuthorization(browse, update)
         val request =
             AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(Drive.SCOPE))).build()
         identity
@@ -54,6 +61,10 @@ class MainActivity : ComponentActivity() {
             .addOnSuccessListener { result ->
                 val pending = result.pendingIntent
                 val token = result.accessToken
+                if (update && model.updater.state != UpdateState.Authorizing) {
+                    authorizing = false
+                    return@addOnSuccessListener
+                }
                 if (interactive && pending != null) {
                     consent.launch(IntentSenderRequest.Builder(pending).build())
                 } else {
@@ -70,7 +81,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { PaperTree(model) { browse -> connect(browse, true) } }
+        setContent {
+            PaperTree(model, checkUpdates = { connect(false, true, update = true) }) { browse ->
+                connect(browse, true)
+            }
+        }
     }
 
     override fun onStart() {
