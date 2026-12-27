@@ -43,40 +43,71 @@ publish_copy() {
   echo "Verified $target. Open PaperTree Updates in Drive on your tablet after sync."
 }
 
+valid_endpoint() {
+  local address="$1" octet
+  [[ "$address" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3}):([0-9]{1,5})$ ]] || return 1
+  for octet in "${BASH_REMATCH[@]:1:4}"; do
+    (( 10#$octet <= 255 )) || return 1
+  done
+  (( 10#${BASH_REMATCH[5]} > 0 && 10#${BASH_REMATCH[5]} <= 65535 ))
+}
+
+pairing=""
+pair_with_code() {
+  echo "On the tablet, go to Developer options > Wireless debugging > Pair device with pairing code."
+  echo "Keep the popup open. Enter its IP address and port first, then the six-digit code when ADB asks."
+  read -r -p "Pairing IP:port (example 192.168.1.20:37123): " pairing
+  [[ -n "$pairing" ]] || exit 0
+  valid_endpoint "$pairing" || fail "Expected the IPv4 address and port from the pairing popup."
+  "$adb" pair "$pairing" || fail "Pairing failed. Check local network access and try a fresh pairing code on the same trusted Wi-Fi."
+}
+
+# Only time out the local QR client. Do not restart the ADB server or disconnect other devices.
+qr_available=false
+if [[ -x /usr/bin/perl ]] && "$adb" help | grep -F 'pair [--qr' >/dev/null; then
+  qr_available=true
+fi
 echo "1  Install over USB or paired Wi-Fi"
-echo "2  Pair a tablet over Wi-Fi, then install"
+echo "2  Pair over Wi-Fi using a six-digit code, then install"
 echo "3  Copy the APK to My Drive / PaperTree Updates"
+if $qr_available; then echo "4  Pair by QR code (45 seconds, then use a pairing code)"; fi
 read -r -p "Choose a method, or press Return to cancel: " method
 case "$method" in
   1) ;;
-  2)
-    echo "Use the same trusted Wi-Fi on both devices. On Android, open Developer options > Wireless debugging."
-    if "$adb" help | grep -q 'pair \[--qr'; then
-      echo "Tap Pair device with QR code, then scan the code shown here."
-      "$adb" pair --qr
-    else
-      echo "Tap Pair device with pairing code."
-      read -r -p "Pairing IP:port from the popup: " pairing
-      [[ "$pairing" =~ ^[0-9.]+:[0-9]+$ ]] || fail "Expected IP:port."
-      "$adb" pair "$pairing"
+  2) pair_with_code; sleep 2 ;;
+  3) publish_copy; exit 0 ;;
+  4)
+    $qr_available || fail "QR pairing is unavailable. Choose option 2."
+    echo "Use the same trusted Wi-Fi. On Android, open Developer options > Wireless debugging > Pair device with QR code."
+    if ! /usr/bin/perl -e 'alarm 45; exec @ARGV or die $!' "$adb" pair --qr; then
+      echo "QR pairing did not finish. Close the scanner on the tablet."
+      pair_with_code
     fi
     sleep 2 ;;
-  3) publish_copy; exit 0 ;;
   *) exit 0 ;;
 esac
 
 list_devices() { "$adb" devices -l | awk '$2=="device" {print $0}'; }
 devices=$(list_devices)
 if [[ -z "$devices" ]]; then
-  echo "No authorized devices found. Check the USB prompt or enable Wireless debugging on a paired tablet."
-  read -r -p "Wi-Fi IP:port on the main Wireless debugging screen (Return to retry USB): " address
+  echo "No device was discovered automatically. For USB, accept the tablet prompt and press Return."
+  echo "For Wi-Fi, use IP address & port on the MAIN Wireless debugging screen."
+  echo "The connection port is different from the pairing port."
+  if [[ -n "$pairing" ]]; then
+    echo "You can enter just the connection port for ${pairing%:*}."
+  fi
+  read -r -p "Connection IP:port: " address
   if [[ -n "$address" ]]; then
-    [[ "$address" =~ ^[0-9.]+:[0-9]+$ ]] || fail "Expected IP:port."
-    "$adb" connect "$address"
+    if [[ -n "$pairing" && "$address" =~ ^[0-9]+$ ]]; then
+      address="${pairing%:*}:$address"
+    fi
+    valid_endpoint "$address" || fail "Expected the IPv4 address and port from the main Wireless debugging screen."
+    [[ "$address" != "$pairing" ]] || fail "That was the pairing address. Run option 1 with the main Wireless debugging address."
+    "$adb" connect "$address" || fail "Connection failed. Try option 1 with the current connection port or use USB."
   fi
   devices=$(list_devices)
 fi
-[[ -n "$devices" ]] || fail "No device connected. No changes made."
+[[ -n "$devices" ]] || fail "No device connected. Check the Wi-Fi network and Terminal's Local Network access, or use USB."
 echo "$devices" | cat -n
 read -r -p "Device number to update (Return to cancel): " choice
 [[ "$choice" =~ ^[1-9][0-9]*$ ]] || exit 0
