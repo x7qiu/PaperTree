@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.LabelOff
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -136,8 +137,11 @@ fun BrowseSheet(
                                     Group.YEARS -> Icons.Outlined.CalendarMonth
                                     Group.VENUES -> Icons.Outlined.AccountBalance
                                     Group.LIBRARY ->
-                                        if (row.id == "") Icons.Outlined.LocalLibrary
-                                        else Icons.AutoMirrored.Outlined.LabelOff
+                                        when (row.id) {
+                                            "" -> Icons.Outlined.LocalLibrary
+                                            FAVORITES -> Icons.Filled.Star
+                                            else -> Icons.AutoMirrored.Outlined.LabelOff
+                                        }
                                 }
                             if (row.color != null)
                                 Box(Modifier.size(19.dp), contentAlignment = Alignment.Center) {
@@ -160,7 +164,11 @@ fun BrowseSheet(
                                             Group.VENUES -> MaterialTheme.colorScheme.secondary
                                             Group.SMART,
                                             Group.YEARS -> MaterialTheme.colorScheme.tertiary
-                                            else -> MaterialTheme.colorScheme.primary
+                                            Group.LIBRARY ->
+                                                if (row.id == FAVORITES)
+                                                    MaterialTheme.colorScheme.tertiary
+                                                else MaterialTheme.colorScheme.primary
+                                            Group.TAGS -> MaterialTheme.colorScheme.primary
                                         },
                                 )
                             Text(

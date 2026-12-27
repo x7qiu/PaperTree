@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.*
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -265,7 +266,7 @@ private fun LibraryScreen(
                         title = { Text("PaperTree", fontWeight = FontWeight.Bold, maxLines = 1) },
                         navigationIcon = {
                             IconButton({ filters = true }) {
-                                Icon(Icons.Outlined.Menu, "Browse collections and tags")
+                                Icon(Icons.Outlined.Menu, "Browse library")
                             }
                         },
                         actions = {
@@ -425,6 +426,13 @@ private fun LibraryScreen(
                                         when {
                                             papers.isEmpty() && vm.refreshing ->
                                                 "Loading your library…"
+                                            facet?.id == FAVORITES &&
+                                                query.isBlank() &&
+                                                vm.tab == 0 ->
+                                                if (papers.any { it.favorite == null })
+                                                    "Refresh your library to load favourites from your Mac."
+                                                else
+                                                    "Star a paper on your Mac and refresh to see it here."
                                             query.isNotBlank() || vm.filter.isNotBlank() ->
                                                 "No matches. Try a different search or filter."
                                             vm.tab == 1 ->
@@ -467,6 +475,7 @@ private fun LibraryScreen(
                                                 else colors.onSurface,
                                             fontWeight = FontWeight.Bold,
                                         )
+                                        if (p.favorite == true) FavouriteStar()
                                         if (p.notes.isNotBlank())
                                             Icon(
                                                 Icons.Outlined.Description,
@@ -618,6 +627,7 @@ private fun Details(
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("Paper details", fontWeight = FontWeight.Bold) },
+            actions = { if (p.favorite == true) FavouriteStar(Modifier.padding(end = 16.dp)) },
             windowInsets = WindowInsets(0),
             colors =
                 TopAppBarDefaults.topAppBarColors(
@@ -725,4 +735,14 @@ private fun Details(
                 }
         }
     }
+}
+
+@Composable
+private fun FavouriteStar(modifier: Modifier = Modifier) {
+    Icon(
+        Icons.Filled.Star,
+        "Favourite",
+        modifier.size(20.dp),
+        tint = MaterialTheme.colorScheme.tertiary,
+    )
 }

@@ -111,6 +111,40 @@ class ChangeSyncTest {
     }
 
     @Test
+    fun upgradeLoadsStarsWithoutRefetchingNotesOrPdfsAndResumesIncrementalSync() = runBlocking {
+        drive.tree["a"] = drive.tree.getValue("a") + CloudFile("n", "notes.md", false)
+        drive.content["n"] = "Offline note"
+        drive.content["ma"] = """{"id":"$a","file":"paper.pdf","favorite":true}"""
+        initial()
+        val paper = dao.record(key)!!
+        assertEquals(true, paper.favorite)
+        assertEquals(false, dao.record("root:${b.lowercase()}")!!.favorite)
+        dao.save(paper.copy(favorite = null))
+        val download = Download(key, "local.pdf", paper.version(), 8)
+        dao.save(download)
+        dao.save(Progress(key, 5, 1000))
+        drive.page()
+        sync.sync(drive, "root") {}
+        assertEquals(listOf("read:ma"), drive.log.filter { it.startsWith("read:m") })
+        assertFalse("list:a" in drive.log || "read:n" in drive.log || "read:pa" in drive.log)
+        assertEquals(paper, dao.record(key))
+        assertEquals(download, dao.download(key))
+        assertEquals(5, dao.last(key)?.page)
+        assertFalse(dao.needsFavorites("root"))
+        drive.pages["done"] = ChangePage(emptyList(), null, "next")
+        drive.log.clear()
+        sync.sync(drive, "root") {}
+        assertEquals(listOf("changes:done"), drive.log)
+        drive.pages["next"] = ChangePage(listOf(DriveChange("ma", listOf("a"))), null, "last")
+        drive.tree["a"] =
+            drive.tree.getValue("a").map { if (it.id == "ma") it.copy(revision = "2") else it }
+        drive.content["ma"] = """{"id":"$a","file":"paper.pdf","favorite":false}"""
+        sync.sync(drive, "root") {}
+        assertEquals(false, dao.record(key)!!.favorite)
+        assertEquals(download, dao.download(key))
+    }
+
+    @Test
     fun unchangedAndUnrelatedChangesDoNotListOrReadAnyFiles() = runBlocking {
         initial()
         drive.page(

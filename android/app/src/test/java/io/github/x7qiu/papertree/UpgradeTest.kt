@@ -63,6 +63,8 @@ class UpgradeTest {
             val before = dao.record("lib:1")!!
             assertEquals("A note", before.notes)
             assertEquals("", before.collectionIds)
+            assertNull(before.favorite)
+            assertTrue(dao.needsFavorites("lib"))
             assertEquals(7, dao.last(before.key)?.page)
             assertEquals("old.pdf", dao.download(before.key)?.path)
             assertEquals(

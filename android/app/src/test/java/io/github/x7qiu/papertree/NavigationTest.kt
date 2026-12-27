@@ -10,6 +10,24 @@ class NavigationTest {
         Paper("$root:$name", root, name, collectionIds = ids.joinToString("\n"))
 
     @Test
+    fun favouritesCountOnlyVisibleStarsAndSupportBothSpellings() {
+        val starred = record("one", "a", "b").copy(favorite = true)
+        val rows =
+            listOf(
+                starred,
+                record("other").copy(favorite = false),
+                record("unknown"),
+                record("gone").copy(favorite = true, hidden = true),
+            )
+        val index =
+            BrowseIndex.build(Catalog.from("{}"), rows) { _, _ -> error("unexpected lookup") }
+        assertEquals(setOf(starred.key), index.byId.getValue(FAVORITES).members)
+        for (query in listOf("Favourites", "favorites")) {
+            assertEquals(FAVORITES, index.visible(emptySet(), query).single().id)
+        }
+    }
+
+    @Test
     fun branchesAreDistinctByIdAndCountOnlyUniqueLivePapers() {
         val catalog =
             Catalog.from(

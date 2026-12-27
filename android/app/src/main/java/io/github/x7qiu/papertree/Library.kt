@@ -72,6 +72,7 @@ data class Catalog(
                 tags = tags.joinToString("\n"),
                 notes = notes,
                 hidden = m.optBoolean("trashed"),
+                favorite = m.optBoolean("favorite"),
                 pdfId = pdf?.id.orEmpty(),
                 pdfName = filename,
                 revision = pdf?.revision.orEmpty(),
@@ -162,6 +163,8 @@ data class Paper(
     val revision: String = "",
     val sha: String = "",
     val stamp: String = "",
+    // null only for older cached rows until the first successful metadata refresh.
+    val favorite: Boolean? = null,
 ) {
     fun metadata() =
         listOf(title, authors, year, venue, displayVenue, summary, tags, ancestors, collections)
@@ -234,6 +237,9 @@ interface LibraryDao {
 
     @Query("SELECT * FROM Paper WHERE root=:root AND hidden=0 ORDER BY title COLLATE NOCASE")
     fun visible(root: String): kotlinx.coroutines.flow.Flow<List<Paper>>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM Paper WHERE root=:root AND hidden=0 AND favorite IS NULL)")
+    fun needsFavorites(root: String): Boolean
 
     @Query("SELECT * FROM Paper WHERE root=:root") fun records(root: String): List<Paper>
 
@@ -314,8 +320,13 @@ interface LibraryDao {
             SavedCatalog::class,
             DriveCheckpoint::class,
         ],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    version = 4,
+    autoMigrations =
+        [
+            AutoMigration(from = 1, to = 2),
+            AutoMigration(from = 2, to = 3),
+            AutoMigration(from = 3, to = 4),
+        ],
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao

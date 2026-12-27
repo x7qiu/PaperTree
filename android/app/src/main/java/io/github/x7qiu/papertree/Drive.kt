@@ -187,6 +187,12 @@ class Synchronizer(private val dao: LibraryDao, private val storage: File) {
         return papers to listing.named("Library.json")
     }
 
+    private data class Pending(
+        val uuid: String,
+        val folder: CloudFile,
+        val unchangedIds: List<String>? = null,
+    )
+
     private data class Scanned(val paper: Paper, val tracked: List<String>)
 
     suspend fun sync(
@@ -197,7 +203,7 @@ class Synchronizer(private val dao: LibraryDao, private val storage: File) {
     ): Int {
         val saved = if (force) null else dao.checkpoint(root)
         val plan = planScan(source, saved)
-        if (!plan.inspect && saved != null) {
+        if (!plan.inspect && saved != null && !dao.needsFavorites(root)) {
             if (saved.token != plan.token) dao.save(saved.copy(token = requireNotNull(plan.token)))
             return 0
         }
@@ -222,7 +228,7 @@ class Synchronizer(private val dao: LibraryDao, private val storage: File) {
         val remap = dao.storedCatalog(root)?.json != raw
         val tracked = mutableMapOf<String, List<String>>()
         val updates = mutableListOf<Paper>()
-        val pending = mutableListOf<Pair<String, CloudFile>>()
+        val pending = mutableListOf<Pending>()
         for ((uuid, matches) in grouped) {
             val folder = matches.singleOrNull()
             val old = previous["$root:$uuid"]
@@ -235,10 +241,14 @@ class Synchronizer(private val dao: LibraryDao, private val storage: File) {
                     uuid !in plan.dirty &&
                     ids?.firstOrNull() == folder.id
             ) {
-                tracked[uuid] = ids
-                if (remap) catalog.project(old).takeIf { it != old }?.let(updates::add)
+                if (!old.hidden && old.favorite == null) {
+                    pending += Pending(uuid, folder, ids)
+                } else {
+                    tracked[uuid] = ids
+                    if (remap) catalog.project(old).takeIf { it != old }?.let(updates::add)
+                }
             } else {
-                pending += uuid to folder
+                pending += Pending(uuid, folder)
             }
         }
         // Fetch in parallel, then apply the results and the cursor as one local transaction.
@@ -246,16 +256,23 @@ class Synchronizer(private val dao: LibraryDao, private val storage: File) {
             report("Reading library · ${batch*4+1} / ${pending.size}")
             val results = coroutineScope {
                 group
-                    .map { (uuid, folder) ->
+                    .map { item ->
                         async(Dispatchers.IO) {
-                            val old = previous["$root:$uuid"]
-                            scanPaper(source, root, catalog, settings, uuid, folder, old, force)
+                            scanPaper(
+                                source,
+                                root,
+                                catalog,
+                                settings,
+                                item,
+                                previous["$root:${item.uuid}"],
+                                force,
+                            )
                         }
                     }
                     .awaitAll()
             }
             for ((i, result) in results.withIndex()) {
-                val uuid = group[i].first
+                val uuid = group[i].uuid
                 tracked[uuid] = result?.tracked.orEmpty()
                 if (result != null && result.paper != previous[result.paper.key])
                     updates.add(result.paper)
@@ -279,13 +296,24 @@ class Synchronizer(private val dao: LibraryDao, private val storage: File) {
         root: String,
         catalog: Catalog,
         settings: CloudFile?,
-        uuid: String,
-        folder: CloudFile,
+        item: Pending,
         old: Paper?,
         force: Boolean,
     ): Scanned? {
-        val files = source.children(folder.id)
+        val (uuid, folder, unchangedIds) = item
         try {
+            // The checkpoint stores metadata.json immediately after the folder ID.
+            // On upgrade an unchanged record needs only that file, even if it has notes.
+            if (old != null && unchangedIds != null && unchangedIds.size >= 2) {
+                val metadata =
+                    JSONObject(source.text(CloudFile(unchangedIds[1], "metadata.json", false)))
+                require(metadata.getString("id").equals(uuid, true))
+                return Scanned(
+                    catalog.project(old).copy(favorite = metadata.optBoolean("favorite")),
+                    unchangedIds,
+                )
+            }
+            val files = source.children(folder.id)
             val metadata = requireNotNull(files.named("metadata.json"))
             val note = files.named("notes.md")
             val images = files.named("Images")?.takeIf { it.folder }
@@ -295,7 +323,7 @@ class Synchronizer(private val dao: LibraryDao, private val storage: File) {
                         it.id + ":" + it.revision
                     }
             val paper =
-                if (!force && old != null && !old.hidden && old.stamp == stamp) {
+                if (!force && old?.favorite != null && !old.hidden && old.stamp == stamp) {
                     // Highlight edits often change just the PDF. The listing already
                     // contains its revision, so no need to fetch notes or metadata.
                     val pdf =

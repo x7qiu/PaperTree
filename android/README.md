@@ -79,6 +79,7 @@ The [Google Drive change feed](https://developers.google.com/workspace/drive/api
 ## Read offline
 
 - Open **Collections & filters** to browse collections, Smart Collections, tags, venues, and years. Expand or collapse branches with the chevrons. A parent counts each paper once, even if it belongs to several children. Counts ignore temporary searches and exclude Trash.
+- Open **Collections & filters → Favourites** to see papers starred on your Mac. Stars appear beside titles and in paper details. You can search your favourites offline after syncing. To change a star, use the Mac app and refresh Android once Drive has synced.
 - Search details and notes after the first sync. Search matches word prefixes. PDF and highlight results, including Smart Collection totals, cover indexed downloads. Android uses its own local search engine, so saved text searches can differ from the Mac.
 - Tap a citation in a note to preview the paper and open its PDF or notes. Use the tabs to switch between notes. In the cited paper’s details, **Referenced in Notes** groups mentions by source paper. Tap an excerpt to scroll to the highlighted paragraph. This section appears only when another active paper’s note links to it.
 - The reader draws embedded PDF highlights, underlines, strikeouts and ink. Text comments appear as small markers. Tap the page counter to read indexed highlights and comments or jump to a page.

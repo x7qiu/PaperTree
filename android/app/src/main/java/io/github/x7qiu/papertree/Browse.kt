@@ -109,6 +109,8 @@ data class SmartRule(
     }
 }
 
+internal const val FAVORITES = "favorites"
+
 enum class Group(val title: String) {
     LIBRARY("Library"),
     COLLECTIONS("Collections"),
@@ -138,7 +140,10 @@ class BrowseIndex(val rows: List<BrowseRow>, val backlinks: Map<String, List<Bac
     fun visible(collapsed: Set<String>, query: String): List<BrowseRow> {
         if (query.isBlank()) return rows.filter { row -> row.parents.none { it in collapsed } }
         val show = mutableSetOf<String>()
-        for (row in rows) if (query.folded() in row.name.folded()) {
+        val term = query.folded()
+        for (row in rows) if (
+            term in row.name.folded() || (row.id == FAVORITES && term in FAVORITES)
+        ) {
             show += row.id
             show += row.parents
         }
@@ -157,6 +162,13 @@ class BrowseIndex(val rows: List<BrowseRow>, val backlinks: Map<String, List<Bac
             val rows = mutableListOf<BrowseRow>()
             rows +=
                 BrowseRow("", "All papers", Group.LIBRARY, active.mapTo(mutableSetOf()) { it.key })
+            rows +=
+                BrowseRow(
+                    FAVORITES,
+                    "Favourites",
+                    Group.LIBRARY,
+                    active.filter { it.favorite == true }.mapTo(mutableSetOf()) { it.key },
+                )
             rows +=
                 BrowseRow(
                     "untagged",
