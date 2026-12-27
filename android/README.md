@@ -31,6 +31,8 @@ After building, double-click [Update PaperTree.command](<Update PaperTree.comman
 
 If pairing succeeds but the tablet does not appear automatically, enter **IP address & port** from the main Wireless debugging screen. This connection port differs from the short-lived pairing port. If both devices are on the same trusted network and the Mac cannot connect, check Terminal’s Local Network access in macOS Privacy & Security. A guest network may prevent devices from reaching one another. Turn debugging off when finished. See [Android’s wireless debugging instructions](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi).
 
+If Android shows `172.19.0.1`, it may be showing [Clash Meta’s VPN address](https://github.com/MetaCubeX/ClashMetaForAndroid/blob/main/service/src/main/java/com/github/kr328/clash/service/TunService.kt#L215). Note the tablet’s Wi-Fi IPv4 address in its connected network settings before opening the pairing popup. The helper asks for that address and keeps the displayed port. Use a fresh pairing code if you reopen the popup.
+
 The helper runs on the Mac. The reader requests no new Android installation or Drive write permissions.
 
 ## Connect Google Drive

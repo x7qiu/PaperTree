@@ -52,6 +52,27 @@ valid_endpoint() {
   (( 10#${BASH_REMATCH[5]} > 0 && 10#${BASH_REMATCH[5]} <= 65535 ))
 }
 
+# Wireless debugging can display Clash Meta's VPN interface on Android.
+# Keep the tablet's port, but never guess its Wi-Fi address from nearby devices.
+wifi_endpoint() {
+  local endpoint="$1" host="${1%:*}" port="${1##*:}" paired_host="${2:-}"
+  if [[ "$host" == "172.19.0.1" ]]; then
+    echo "172.19.0.1 is commonly Clash Meta's VPN address." >&2
+    if [[ -n "$paired_host" ]]; then
+      host="$paired_host"
+      echo "Using the tablet's pairing IP with connection port $port." >&2
+    else
+      echo "Use the tablet's Wi-Fi IP from Settings > Connections > Wi-Fi > gear next to your network." >&2
+      echo "I'll keep port $port. To use 172.19.0.1 only if it is your actual Wi-Fi IP, enter it again." >&2
+      read -r -p "Tablet Wi-Fi IPv4 address only (Return to cancel): " host || return 1
+      [[ -n "$host" ]] || return 1
+    fi
+    endpoint="$host:$port"
+  fi
+  valid_endpoint "$endpoint" || { echo "Expected a valid IPv4 address and port." >&2; return 1; }
+  printf '%s\n' "$endpoint"
+}
+
 pairing=""
 pair_with_code() {
   echo "On the tablet, go to Developer options > Wireless debugging > Pair device with pairing code."
@@ -59,6 +80,7 @@ pair_with_code() {
   read -r -p "Pairing IP:port (example 192.168.1.20:37123): " pairing
   [[ -n "$pairing" ]] || exit 0
   valid_endpoint "$pairing" || fail "Expected the IPv4 address and port from the pairing popup."
+  pairing=$(wifi_endpoint "$pairing") || exit 1
   "$adb" pair "$pairing" || fail "Pairing failed. Check local network access and try a fresh pairing code on the same trusted Wi-Fi."
 }
 
@@ -102,6 +124,7 @@ if [[ -z "$devices" ]]; then
       address="${pairing%:*}:$address"
     fi
     valid_endpoint "$address" || fail "Expected the IPv4 address and port from the main Wireless debugging screen."
+    address=$(wifi_endpoint "$address" "${pairing%:*}") || exit 1
     [[ "$address" != "$pairing" ]] || fail "That was the pairing address. Run option 1 with the main Wireless debugging address."
     "$adb" connect "$address" || fail "Connection failed. Try option 1 with the current connection port or use USB."
   fi
