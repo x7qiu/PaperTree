@@ -23,38 +23,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.DateFormat
 import java.util.Date
 
-private val light =
-    lightColorScheme(
-        primary = Color(0xFF246248),
-        onPrimary = Color.White,
-        primaryContainer = Color(0xFFD8EADA),
-        onPrimaryContainer = Color(0xFF163E2C),
-        secondaryContainer = Color(0xFFE4ECD9),
-        onSecondaryContainer = Color(0xFF244B35),
-        background = Color(0xFFFAF9F1),
-        surface = Color(0xFFFAF9F1),
-        surfaceContainer = Color(0xFFF2F2E7),
-        onBackground = Color(0xFF23372B),
-        onSurface = Color(0xFF23372B),
-        onSurfaceVariant = Color(0xFF526359),
-        outlineVariant = Color(0xFFDCE0D3),
-    )
-private val dark =
-    darkColorScheme(
-        primary = Color(0xFFA3D6B2),
-        onPrimary = Color(0xFF153724),
-        primaryContainer = Color(0xFF245337),
-        onPrimaryContainer = Color(0xFFDAEFDD),
-        secondaryContainer = Color(0xFF294637),
-        onSecondaryContainer = Color(0xFFD7E9D6),
-        background = Color(0xFF121C17),
-        surface = Color(0xFF121C17),
-        surfaceContainer = Color(0xFF1E2B23),
-        onBackground = Color(0xFFE8EFE3),
-        onSurface = Color(0xFFE8EFE3),
-        onSurfaceVariant = Color(0xFFC1CDBF),
-    )
-
 @Composable
 fun PaperTree(vm: ReaderModel, checkUpdates: () -> Unit, connect: (Boolean) -> Unit) {
     val root by vm.rootId.collectAsStateWithLifecycle()
@@ -74,63 +42,73 @@ fun PaperTree(vm: ReaderModel, checkUpdates: () -> Unit, connect: (Boolean) -> U
     val progress = remember(recent) { recent.associateBy { it.paperKey } }
     MaterialTheme(colorScheme = if (useDark) dark else light) {
         UpdateDialog(vm.updater, checkUpdates)
-        key(root) {
-            Surface(Modifier.fillMaxSize()) {
-                Column(Modifier.safeDrawingPadding().imePadding()) {
-                    if (vm.busy.isNotEmpty()) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Text(
-                            vm.busy,
-                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                            maxLines = 1,
-                            style = MaterialTheme.typography.labelMedium,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (vm.message.isNotBlank()) {
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.secondaryContainer)
-                                .padding(start = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+        CompositionLocalProvider(LocalBrowse provides index) {
+            key(root) {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.safeDrawingPadding().imePadding()) {
+                        val batch = vm.batch
+                        if (batch != null) BatchBanner(batch, vm::cancelDownloads)
+                        else if (vm.busy.isNotEmpty()) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
                             Text(
-                                vm.message,
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodySmall,
+                                vm.busy,
+                                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                maxLines = 1,
+                                style = MaterialTheme.typography.labelMedium,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            if (vm.needsLogin)
-                                TextButton({ connect(root.isEmpty()) }) { Text("Reconnect") }
-                            IconButton({ vm.message = "" }) {
-                                Icon(Icons.Outlined.Close, "Dismiss")
+                        }
+                        if (vm.message.isNotBlank()) {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                                    .padding(start = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    vm.message,
+                                    Modifier.weight(1f).padding(vertical = 8.dp),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                if (vm.needsLogin)
+                                    TextButton({ connect(root.isEmpty()) }) { Text("Reconnect") }
+                                IconButton({ vm.message = "" }) {
+                                    Icon(Icons.Outlined.Close, "Dismiss")
+                                }
                             }
                         }
-                    }
-                    val reader = vm.open
-                    val folders = vm.folder
-                    Box(Modifier.fillMaxSize()) {
-                        when {
-                            reader != null ->
-                                key(reader.paper.key, reader.download.path) {
-                                    PdfScreen(vm, reader)
-                                }
-                            folders != null -> ChooseFolder(vm, folders)
-                            root.isEmpty() -> Welcome(checkUpdates) { connect(true) }
-                            else ->
-                                LibraryScreen(
+                        val reader = vm.open
+                        val folders = vm.folder
+                        Box(Modifier.fillMaxSize()) {
+                            when {
+                                reader != null ->
+                                    key(reader.paper.key, reader.download.path) {
+                                        PdfScreen(vm, reader)
+                                    }
+                                folders != null -> ChooseFolder(vm, folders)
+                                root.isEmpty() -> Welcome(checkUpdates) { connect(true) }
+                                else ->
+                                    LibraryScreen(
+                                        vm,
+                                        papers,
+                                        downloads,
+                                        progress,
+                                        index,
+                                        checkUpdates,
+                                        connect,
+                                    )
+                            }
+                            if (vm.noteTabs.isNotEmpty()) NoteTabs(vm, byKey)
+                            val target = vm.previewKey
+                            if (target != null)
+                                CitationPreview(
                                     vm,
-                                    papers,
-                                    downloads,
-                                    progress,
-                                    index,
-                                    checkUpdates,
-                                    connect,
+                                    byKey[target],
+                                    downloads[target],
+                                    progress[target],
                                 )
                         }
-                        if (vm.noteTabs.isNotEmpty()) NoteTabs(vm, byKey)
-                        val target = vm.previewKey
-                        if (target != null)
-                            CitationPreview(vm, byKey[target], downloads[target], progress[target])
                     }
                 }
             }
@@ -264,17 +242,23 @@ private fun LibraryScreen(
         Row {
             if (wide || selected == null)
                 Column(
-                    if (wide) Modifier.fillMaxHeight().width(365.dp) else Modifier.fillMaxSize()
+                    (if (wide) Modifier.fillMaxHeight().width(365.dp) else Modifier.fillMaxSize())
+                        .background(MaterialTheme.colorScheme.background)
                 ) {
+                    val colors = MaterialTheme.colorScheme
                     TopAppBar(
-                        title = { Text("PaperTree", fontWeight = FontWeight.Bold) },
+                        windowInsets = WindowInsets(0),
+                        colors =
+                            TopAppBarDefaults.topAppBarColors(
+                                containerColor = Color(0xFF103E35),
+                                titleContentColor = Color.White,
+                                navigationIconContentColor = Color.White,
+                                actionIconContentColor = Color.White,
+                            ),
+                        title = { Text("PaperTree", fontWeight = FontWeight.Bold, maxLines = 1) },
                         navigationIcon = {
                             IconButton({ filters = true }) {
-                                Icon(
-                                    Icons.Outlined.Menu,
-                                    "Browse collections and tags",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
+                                Icon(Icons.Outlined.Menu, "Browse collections and tags")
                             }
                         },
                         actions = {
@@ -336,6 +320,7 @@ private fun LibraryScreen(
                             }
                         },
                     )
+                    Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
                         query,
                         {
@@ -344,7 +329,13 @@ private fun LibraryScreen(
                         },
                         Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                         singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors =
+                            OutlinedTextFieldDefaults.colors(
+                                unfocusedContainerColor = colors.surface,
+                                focusedContainerColor = colors.surface,
+                                focusedBorderColor = colors.primary,
+                            ),
                         placeholder = { Text("Search papers and notes", maxLines = 1) },
                         leadingIcon = { Icon(Icons.Outlined.Search, null) },
                         trailingIcon = {
@@ -388,15 +379,15 @@ private fun LibraryScreen(
                             }
                         }
                     }
-                    val count = papers.count { it.key in saved }
-                    Text(
-                        "${filtered.size} ${if (filtered.size==1) "paper" else "papers"}   ·   $count of ${papers.count { it.pdfId.isNotBlank() || it.key in saved }} PDFs indexed",
-                        Modifier.padding(start = 18.dp, bottom = 8.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    DownloadSummary(vm, papers, saved, filtered.size)
                     PullToRefreshBox(vm.refreshing, { connect(false) }, Modifier.weight(1f)) {
-                        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            state = listState,
+                            contentPadding =
+                                PaddingValues(start = 10.dp, end = 10.dp, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
                             if (filtered.isEmpty())
                                 item {
                                     Text(
@@ -414,51 +405,84 @@ private fun LibraryScreen(
                             items(filtered, key = { it.key }) { p ->
                                 val hit = hits[p.key]?.firstOrNull()
                                 val active = p.key == selected?.key
-                                val bg =
-                                    if (active) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surface
+                                val shape = RoundedCornerShape(14.dp)
                                 Column(
                                     Modifier.fillMaxWidth()
-                                        .background(bg)
+                                        .background(
+                                            if (active) colors.primaryContainer else colors.surface,
+                                            shape,
+                                        )
+                                        .border(
+                                            if (active) 2.dp else 1.dp,
+                                            if (active) colors.primary else colors.outlineVariant,
+                                            shape,
+                                        )
                                         .clickable { vm.selected = p.key }
-                                        .padding(18.dp, 13.dp),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(7.dp),
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
                                         Text(
                                             p.title,
                                             Modifier.weight(1f),
                                             style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
+                                            color =
+                                                if (active) colors.onPrimaryContainer
+                                                else colors.onSurface,
+                                            fontWeight = FontWeight.Bold,
                                         )
+                                        if (p.notes.isNotBlank())
+                                            Icon(
+                                                Icons.Outlined.Description,
+                                                "Has notes",
+                                                Modifier.size(19.dp),
+                                                tint = colors.tertiary,
+                                            )
                                         if (p.key in saved)
                                             Icon(
                                                 Icons.Outlined.OfflinePin,
                                                 "Saved offline",
                                                 Modifier.size(20.dp),
-                                                tint = MaterialTheme.colorScheme.primary,
+                                                tint = colors.secondary,
                                             )
                                     }
-                                    val line =
-                                        listOf(
-                                                p.authors.substringBefore(";"),
-                                                p.year,
-                                                p.displayVenue,
-                                            )
+                                    val byline =
+                                        listOf(p.authors.substringBefore(";"), p.year)
                                             .filter { it.isNotBlank() }
                                             .joinToString("  ·  ")
-                                    if (line.isNotBlank())
-                                        Text(
-                                            line,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    if (p.tags.isNotEmpty())
-                                        Text(
-                                            p.tags.replace("\n", "   ·   "),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
+                                    if (byline.isNotBlank() || p.displayVenue.isNotBlank())
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            if (byline.isNotBlank())
+                                                Text(
+                                                    byline,
+                                                    Modifier.weight(1f),
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                            if (p.displayVenue.isNotBlank())
+                                                Text(
+                                                    p.displayVenue,
+                                                    Modifier.widthIn(
+                                                        max =
+                                                            if (byline.isBlank()) 280.dp else 138.dp
+                                                    ),
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = colors.secondary,
+                                                )
+                                        }
+                                    if (p.tags.isNotBlank()) TagChips(p.tags)
                                     if (hit != null)
                                         Text(
                                             hit.kind +
@@ -471,7 +495,6 @@ private fun LibraryScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                 }
-                                HorizontalDivider(Modifier.padding(horizontal = 18.dp))
                             }
                         }
                     }
@@ -493,6 +516,14 @@ private fun LibraryScreen(
                                         null,
                                     )
                                 },
+                                colors =
+                                    NavigationBarItemDefaults.colors(
+                                        indicatorColor = colors.primary,
+                                        selectedIconColor = colors.onPrimary,
+                                        selectedTextColor = colors.primary,
+                                        unselectedIconColor = colors.onSurfaceVariant,
+                                        unselectedTextColor = colors.onSurfaceVariant,
+                                    ),
                                 label = { Text(label) },
                             )
                         }
@@ -546,14 +577,19 @@ private fun Details(
                     remove = false
                     vm.remove(p)
                 }) {
-                    Text("Remove download")
+                    Text("Remove download", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = { TextButton({ remove = false }) { Text("Cancel") } },
         )
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text("Paper details") },
+            title = { Text("Paper details", fontWeight = FontWeight.Bold) },
+            windowInsets = WindowInsets(0),
+            colors =
+                TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ),
             navigationIcon = {
                 IconButton({ vm.selected = null }) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
@@ -570,16 +606,32 @@ private fun Details(
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                listOf(p.authors, p.displayVenue, p.year)
-                    .filter { it.isNotBlank() }
-                    .joinToString("  ·  ")
+                listOf(p.authors, p.year).filter { it.isNotBlank() }.joinToString("  ·  "),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (p.displayVenue.isNotBlank())
+                Text(
+                    p.displayVenue,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            if (p.tags.isNotBlank()) TagChips(p.tags)
             if (p.pdfId.isNotEmpty() || d != null) {
                 Button(
                     { if (d != null) vm.readSaved(p, d, progress?.page ?: 1) else vm.read(p) },
                     Modifier.fillMaxWidth(),
+                    colors =
+                        if (d == null)
+                            ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary,
+                            )
+                        else ButtonDefaults.buttonColors(),
                     enabled =
-                        vm.busy.isBlank() || (d != null && vm.updatingKey != p.key && vm.refreshing),
+                        vm.busy.isBlank() ||
+                            (d != null &&
+                                vm.updatingKey != p.key &&
+                                (vm.refreshing || vm.batch != null)),
                 ) {
                     Text(
                         if (d == null) "Download and read"
@@ -590,7 +642,15 @@ private fun Details(
                 }
             } else Text(if (p.pdfName.isBlank()) "No PDF attached" else "PDF unavailable")
             if (p.notes.isNotBlank())
-                OutlinedButton({ vm.showNote(p.key) }, Modifier.fillMaxWidth()) {
+                FilledTonalButton(
+                    { vm.showNote(p.key) },
+                    Modifier.fillMaxWidth(),
+                    colors =
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        ),
+                ) {
                     Text("View notes")
                 }
             if (d != null && p.pdfId.isNotEmpty() && d.version != p.version()) {
@@ -615,20 +675,20 @@ private fun Details(
                     }
                 }
             }
-            listOf("Abstract" to p.summary, "Tags" to p.tags, "Collections" to p.collections)
-                .forEach { (label, value) ->
-                    if (value.isNotBlank()) {
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(value.replace("\n", "  ·  "))
-                    }
+            listOf("Abstract" to p.summary, "Collections" to p.collections).forEach { (label, value)
+                ->
+                if (value.isNotBlank()) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(value.replace("\n", "  ·  "))
                 }
+            }
             if (d != null)
                 TextButton({ remove = true }, enabled = vm.busy.isBlank()) {
-                    Text("Remove download")
+                    Text("Remove download", color = MaterialTheme.colorScheme.error)
                 }
         }
     }

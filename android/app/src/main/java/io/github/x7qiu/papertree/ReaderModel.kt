@@ -133,7 +133,7 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
             !caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
     }
 
-    private fun job(label: String, block: suspend () -> Unit) {
+    private fun job(label: String, block: suspend () -> Unit): Job =
         viewModelScope.launch {
             jobs.withLock {
                 busy = label
@@ -158,6 +158,44 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+
+    internal var batch by mutableStateOf<BatchProgress?>(null)
+        private set
+
+    private var bulkJob: Job? = null
+
+    fun cancelDownloads() {
+        bulkJob?.cancel()
+    }
+
+    fun downloadAll(wifiOnly: Boolean) {
+        if (busy.isNotEmpty() || root.value.isBlank()) return
+        val library = root.value
+        bulkJob =
+            job("Preparing offline copies") {
+                val queue = withContext(Dispatchers.IO) { sync.missingPdfs(library) }
+                if (queue.isEmpty()) {
+                    message = "All available PDFs are saved on this device."
+                    return@job
+                }
+                val drive = client ?: throw Expired()
+                try {
+                    val result =
+                        downloadMissing(drive, sync, queue, { !wifiOnly || wifi() }) { batch = it }
+                    val saved = if (result.saved == 1) "1 PDF" else "${result.saved} PDFs"
+                    message =
+                        if (result.failed == 0) "Saved $saved for offline reading."
+                        else
+                            "Saved $saved. ${result.failed} failed. Tap Download All to retry missing files."
+                } catch (e: CancellationException) {
+                    message = "Download cancelled. Completed PDFs are still available."
+                    throw e
+                } catch (_: Paused) {
+                    message = "Wi-Fi unavailable. Tap Download All again to resume on Wi-Fi."
+                } finally {
+                    batch = null
+                }
+            }
     }
 
     fun beginAuthorization(browse: Boolean, update: Boolean = false) {
@@ -186,7 +224,7 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
         message = "Drive access unavailable. Reconnect to refresh or continue offline."
     }
 
-    fun browse(path: List<CloudFile>) =
+    fun browse(path: List<CloudFile>) {
         job("Loading folders") {
             val drive = client ?: throw Expired()
             val rows =
@@ -195,6 +233,7 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
                 }
             folder = FolderScreen(path, rows)
         }
+    }
 
     fun choose() {
         val id = folder?.path?.lastOrNull()?.id ?: return
@@ -288,7 +327,7 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
         } else if (busy.isEmpty()) read(paper, page)
     }
 
-    fun read(paper: Paper, target: Int = 0, update: Boolean = false) =
+    fun read(paper: Paper, target: Int = 0, update: Boolean = false) {
         job("Opening PDF") {
             val saved = withContext(Dispatchers.IO) { dao.download(paper.key) }
             if (saved == null || !File(files, saved.path).isFile || update) {
@@ -309,6 +348,7 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
             noteTabs.clear()
             open = next
         }
+    }
 
     private val positionLock = Mutex()
 
@@ -332,6 +372,7 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
         db.close()
     }
 
-    fun remove(paper: Paper) =
+    fun remove(paper: Paper) {
         job("Removing local copy") { withContext(Dispatchers.IO) { sync.remove(paper.key) } }
+    }
 }

@@ -229,15 +229,30 @@ class Synchronizer(private val dao: LibraryDao, private val storage: File) {
         }
     }
 
+    // Only missing files belong to Download All. Existing copies keep their
+    // normal revision and Wi-Fi update policy.
+    fun missingPdfs(root: String): List<Paper> {
+        val saved = dao.savedFor(root).associateBy { it.paperKey }
+        return dao.records(root)
+            .filter { paper ->
+                !paper.hidden &&
+                    paper.pdfId.isNotBlank() &&
+                    saved[paper.key]?.let { File(storage, it.path).isFile } != true
+            }
+            .sortedBy { it.title.lowercase() }
+    }
+
     fun download(source: ReadSource, paper: Paper, permitted: () -> Boolean) {
         require(paper.pdfId.isNotEmpty())
+        if (!permitted()) throw Paused()
         val previous = dao.download(paper.key)
         storage.mkdirs()
         val temp = File.createTempFile("pdf", ".part", storage)
         val target = File(storage, "${UUID.randomUUID()}.pdf")
         try {
             temp.outputStream().use { source.read(paper.file(), it, permitted) }
-            val indexed = extractPages(temp, paper.key)
+            val indexed = extractPages(temp, paper.key, permitted)
+            if (!permitted()) throw Paused()
             check(temp.renameTo(target)) { "Could not store PDF. Check available storage." }
             dao.replace(
                 Download(paper.key, target.name, paper.version(), indexed.first),

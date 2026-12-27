@@ -2,6 +2,16 @@
 
 A personal, read-only companion to the Mac library. Open the same Google Drive folder on a phone or tablet. The Android app stores downloads, reading positions and search data on each device.
 
+<img src="screenshots/library-light.png" alt="Phone in light mode with color-coded tags and Download All" width="24%"> <img src="screenshots/library-dark.png" alt="Tablet in dark mode with the selected paper and its notes action" width="73%">
+
+These previews use sample records. A blue check marks a saved PDF. A gold document icon indicates notes.
+
+## Download All
+
+Tap **Download All** beside the paper count. This saves missing PDFs from the entire active library, even during a search or while browsing a collection. It skips Trash, records without a PDF, and existing local copies. It leaves the files in Drive unchanged.
+
+**Wi-Fi only** is on by default. Clear it to use mobile data. Keep the app open during a large transfer. The progress bar shows the current paper and **Cancel** stops the batch. To resume after an interruption, tap **Download All** again. Completed files stay on this device. If an individual PDF fails, PaperTree continues with the others and reports the failure count.
+
 ## Build and sign
 
 Open this directory in Android Studio. Set the Gradle JDK to **17**. Install Android SDK Platform 35, Build Tools 35.0.0 and platform tools through the SDK Manager. On an Apple Silicon Mac with Homebrew's OpenJDK 17 and command-line tools, the equivalent setup from this directory is

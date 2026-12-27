@@ -132,6 +132,9 @@ data class BrowseRow(
 class BrowseIndex(val rows: List<BrowseRow>, val backlinks: Map<String, List<Backlink>>) {
     val byId = rows.associateBy { it.id }
 
+    fun tagSlot(name: String) =
+        byId["TAGS:" + name.folded()]?.color ?: (name.toByteArray().sumOf { it.toInt() } and 255)
+
     fun visible(collapsed: Set<String>, query: String): List<BrowseRow> {
         if (query.isBlank()) return rows.filter { row -> row.parents.none { it in collapsed } }
         val show = mutableSetOf<String>()

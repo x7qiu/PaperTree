@@ -200,6 +200,9 @@ interface LibraryDao {
 
     @Query("SELECT * FROM Paper WHERE `key`=:key") fun record(key: String): Paper?
 
+    @Query("SELECT * FROM Download WHERE paperKey IN (SELECT `key` FROM Paper WHERE root=:root)")
+    fun savedFor(root: String): List<Download>
+
     @Query("SELECT * FROM Download") fun downloads(): kotlinx.coroutines.flow.Flow<List<Download>>
 
     @Query("SELECT * FROM Download WHERE paperKey=:key") fun download(key: String): Download?

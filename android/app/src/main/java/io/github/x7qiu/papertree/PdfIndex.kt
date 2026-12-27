@@ -32,12 +32,17 @@ internal fun PDPage.region(points: List<Float>): RectF {
         .apply { inset(-0.5f, -0.5f) }
 }
 
-fun extractPages(file: File, key: String): Pair<Int, List<Passage>> {
+fun extractPages(
+    file: File,
+    key: String,
+    permitted: () -> Boolean = { true },
+): Pair<Int, List<Passage>> {
     val rows = mutableListOf<Passage>()
     val memory = MemoryUsageSetting.setupMixed(32L * 1024 * 1024).setTempDir(file.parentFile)
     PDDocument.load(file, memory).use { doc ->
         require(doc.numberOfPages > 0 && !doc.isEncrypted) { "This PDF is empty or locked." }
         doc.pages.forEachIndexed { i, page ->
+            if (!permitted()) throw Paused()
             val stripper =
                 PDFTextStripperByArea().apply {
                     sortByPosition = true

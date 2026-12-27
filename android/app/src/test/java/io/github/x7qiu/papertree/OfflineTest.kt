@@ -150,6 +150,109 @@ class OfflineTest {
             dao.matches(searchExpression("observatory"), "Notes").first().single().paperKey,
         )
     }
+
+    @Test
+    fun bulkSkipsSavedTrashedMetadataOnlyAndOtherLibraries() = runBlocking {
+        val source = TestDrive(id)
+        val first = Paper(key, "demo", "A", pdfId = "d", revision = "1")
+        val second = first.copy(key = "demo:second", title = "B")
+        listOf(
+                first,
+                second,
+                first.copy(key = "demo:trashed", hidden = true),
+                first.copy(key = "demo:missing", pdfId = ""),
+                first.copy(key = "elsewhere:other", root = "elsewhere"),
+            )
+            .forEach(dao::update)
+        sync.download(source, first) { true }
+        val saved = dao.download(first.key)!!
+        dao.save(Progress(first.key, 3, 123L))
+        source.calls.clear()
+        val queue = sync.missingPdfs("demo")
+        assertEquals(listOf(second), queue)
+        val ticks = mutableListOf<BatchProgress>()
+        val completed = downloadMissing(source, sync, queue, { true }) { ticks += it }
+        assertEquals(listOf("d"), source.calls)
+        assertEquals("B", ticks.single().title)
+        assertEquals(1, completed.saved)
+        assertEquals(saved, dao.download(first.key))
+        assertEquals(3, dao.last(first.key)?.page)
+        assertNull(dao.last(second.key))
+        assertTrue(sync.missingPdfs("demo").isEmpty())
+        assertEquals(2, dao.matches(searchExpression("Greenfield"), "Highlights").first().size)
+        // Recover a missing local file even if its database entry survived.
+        assertTrue(File(storage, saved.path).delete())
+        assertEquals(listOf(first), sync.missingPdfs("demo"))
+    }
+
+    @Test
+    fun batchKeepsSuccessfulPdfsAndRetriesOnlyFailedOnes() = runBlocking {
+        val source = TestDrive(id)
+        val a = Paper(key, "demo", "A", pdfId = "d")
+        val b = a.copy(key = "demo:b", title = "B")
+        val c = a.copy(key = "demo:c", title = "C")
+        listOf(a, b, c).forEach(dao::update)
+        val result =
+            downloadMissing(source, sync, sync.missingPdfs("demo"), { true }) {
+                source.fail = it.title == "B"
+            }
+        assertEquals(1, result.failed)
+        assertEquals(2, result.saved)
+        assertEquals(listOf(b), sync.missingPdfs("demo"))
+        assertFalse(storage.listFiles()!!.any { it.extension == "part" })
+        val retry = downloadMissing(source, sync, sync.missingPdfs("demo"), { true }) {}
+        assertEquals(1, retry.saved)
+        assertTrue(sync.missingPdfs("demo").isEmpty())
+    }
+
+    @Test
+    fun wifiLossStopsBatchAndKeepsPreviousFiles() = runBlocking {
+        val source = TestDrive(id)
+        val a = Paper(key, "demo", "A", pdfId = "d")
+        val b = a.copy(key = "demo:b", title = "B")
+        listOf(a, b).forEach(dao::update)
+        var wifi = true
+        try {
+            downloadMissing(source, sync, sync.missingPdfs("demo"), { wifi }) {
+                wifi = it.completed == 0
+            }
+            fail("Expected a pause")
+        } catch (_: Paused) {}
+        assertEquals(1, source.calls.size)
+        assertEquals(listOf(b), sync.missingPdfs("demo"))
+        assertTrue(File(storage, dao.download(a.key)!!.path).isFile)
+        assertFalse(storage.listFiles()!!.any { it.extension == "part" })
+    }
+
+    @Test
+    fun cancelDuringIndexingLeavesNoPartialDownload() {
+        val source = TestDrive(id)
+        val p = Paper(key, "demo", "A", pdfId = "d")
+        var checks = 0
+        assertThrows(Paused::class.java) { sync.download(source, p) { ++checks < 4 } }
+        assertNull(dao.download(p.key))
+        assertTrue(storage.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun expiredAccessDoesNotTryTheRestOfTheQueue() = runBlocking {
+        var attempts = 0
+        val source =
+            object : ReadSource {
+                override fun children(parent: String): List<CloudFile> = error("unexpected listing")
+
+                override fun read(file: CloudFile, target: OutputStream, permitted: () -> Boolean) {
+                    attempts++
+                    throw Expired()
+                }
+            }
+        val p = Paper(key, "demo", "Test", pdfId = "d")
+        try {
+            downloadMissing(source, sync, listOf(p, p.copy(key = "demo:q")), { true }) {}
+            fail("Expected a reconnect request")
+        } catch (_: Expired) {}
+        assertEquals(1, attempts)
+    }
 }
 
 // A tiny ASCII PDF with selectable text and one real highlight on page seven.

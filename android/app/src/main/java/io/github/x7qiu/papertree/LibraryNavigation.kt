@@ -17,23 +17,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.*
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-
-private val swatches =
-    listOf(
-            0xFF286247,
-            0xFF5751A5,
-            0xFFAE610E,
-            0xFFAF385D,
-            0xFF2C638B,
-            0xFF8E5C8C,
-            0xFF236C70,
-            0xFF805834,
-        )
-        .map { Color(it) }
 
 @Composable
 fun BrowseSheet(
@@ -158,8 +144,7 @@ fun BrowseSheet(
                                     Box(
                                         Modifier.size(12.dp)
                                             .background(
-                                                swatches[
-                                                    row.color.coerceAtLeast(0) % swatches.size],
+                                                tagTone(row.color).ink,
                                                 androidx.compose.foundation.shape.CircleShape,
                                             )
                                     )
@@ -169,7 +154,14 @@ fun BrowseSheet(
                                     icon,
                                     null,
                                     Modifier.size(19.dp),
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint =
+                                        when (group) {
+                                            Group.COLLECTIONS,
+                                            Group.VENUES -> MaterialTheme.colorScheme.secondary
+                                            Group.SMART,
+                                            Group.YEARS -> MaterialTheme.colorScheme.tertiary
+                                            else -> MaterialTheme.colorScheme.primary
+                                        },
                                 )
                             Text(
                                 row.name,
@@ -356,8 +348,7 @@ fun CitationPreview(vm: ReaderModel, paper: Paper?, saved: Download?, progress: 
                 if (paper.authors.isNotBlank()) Text(paper.authors)
                 if (paper.summary.isNotBlank())
                     Text(paper.summary, maxLines = 7, overflow = TextOverflow.Ellipsis)
-                if (paper.tags.isNotBlank())
-                    Text(paper.tags.replace("\n", " · "), color = MaterialTheme.colorScheme.primary)
+                if (paper.tags.isNotBlank()) TagChips(paper.tags)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (paper.pdfId.isNotEmpty() || saved != null)
                         Button(
