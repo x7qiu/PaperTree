@@ -24,9 +24,14 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun PaperTree(vm: ReaderModel, checkUpdates: () -> Unit, connect: (Boolean) -> Unit) {
+fun PaperTree(
+    vm: ReaderModel,
+    checkUpdates: () -> Unit,
+    fullRefresh: () -> Unit,
+    connect: (Boolean) -> Unit,
+) {
     val root by vm.rootId.collectAsStateWithLifecycle()
-    val records by vm.papers.collectAsStateWithLifecycle(emptyList())
+    val records by vm.papers.collectAsStateWithLifecycle()
     val papers = remember(records, root) { records.filter { it.root == root } }
     val saved by vm.downloads.collectAsStateWithLifecycle(emptyList())
     val recent by vm.recent.collectAsStateWithLifecycle(emptyList())
@@ -48,10 +53,10 @@ fun PaperTree(vm: ReaderModel, checkUpdates: () -> Unit, connect: (Boolean) -> U
                     Column(Modifier.safeDrawingPadding().imePadding()) {
                         val batch = vm.batch
                         if (batch != null) BatchBanner(batch, vm::cancelDownloads)
-                        else if (vm.busy.isNotEmpty()) {
+                        else if (vm.busy.isNotEmpty() || vm.refreshLabel.isNotEmpty()) {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                             Text(
-                                vm.busy,
+                                vm.busy.ifBlank { vm.refreshLabel },
                                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                                 maxLines = 1,
                                 style = MaterialTheme.typography.labelMedium,
@@ -96,6 +101,7 @@ fun PaperTree(vm: ReaderModel, checkUpdates: () -> Unit, connect: (Boolean) -> U
                                         progress,
                                         index,
                                         checkUpdates,
+                                        fullRefresh,
                                         connect,
                                     )
                             }
@@ -197,6 +203,7 @@ private fun LibraryScreen(
     recent: Map<String, Progress>,
     index: BrowseIndex,
     checkUpdates: () -> Unit,
+    fullRefresh: () -> Unit,
     connect: (Boolean) -> Unit,
 ) {
     val facet = index.byId[vm.filter]
@@ -262,8 +269,17 @@ private fun LibraryScreen(
                             }
                         },
                         actions = {
-                            IconButton({ connect(false) }, enabled = vm.busy.isEmpty()) {
-                                Icon(Icons.Outlined.Refresh, "Refresh")
+                            IconButton(
+                                { connect(false) },
+                                enabled = vm.busy.isEmpty() && !vm.refreshing,
+                            ) {
+                                if (vm.refreshing)
+                                    CircularProgressIndicator(
+                                        Modifier.size(20.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                    )
+                                else Icon(Icons.Outlined.Refresh, "Check for library changes")
                             }
                             Box {
                                 IconButton({ menu = true }) {
@@ -288,6 +304,15 @@ private fun LibraryScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                         )
                                     DropdownMenuItem(
+                                        { Text("Full Refresh") },
+                                        {
+                                            menu = false
+                                            fullRefresh()
+                                        },
+                                        enabled = vm.busy.isEmpty() && !vm.refreshing,
+                                        leadingIcon = { Icon(Icons.Outlined.Sync, null) },
+                                    )
+                                    DropdownMenuItem(
                                         { Text("Appearance · ${vm.appearance.name}") },
                                         {
                                             menu = false
@@ -308,6 +333,7 @@ private fun LibraryScreen(
                                             menu = false
                                             connect(true)
                                         },
+                                        enabled = !vm.refreshing && vm.busy.isEmpty(),
                                     )
                                     DropdownMenuItem(
                                         { Text("Reconnect Google Drive") },
@@ -315,6 +341,7 @@ private fun LibraryScreen(
                                             menu = false
                                             connect(false)
                                         },
+                                        enabled = !vm.refreshing && vm.busy.isEmpty(),
                                     )
                                 }
                             }
@@ -380,7 +407,11 @@ private fun LibraryScreen(
                         }
                     }
                     DownloadSummary(vm, papers, saved, filtered.size)
-                    PullToRefreshBox(vm.refreshing, { connect(false) }, Modifier.weight(1f)) {
+                    PullToRefreshBox(
+                        vm.refreshing && vm.refreshLabel.isNotEmpty(),
+                        { connect(false) },
+                        Modifier.weight(1f),
+                    ) {
                         LazyColumn(
                             Modifier.fillMaxSize(),
                             state = listState,
@@ -392,6 +423,8 @@ private fun LibraryScreen(
                                 item {
                                     Text(
                                         when {
+                                            papers.isEmpty() && vm.refreshing ->
+                                                "Loading your library…"
                                             query.isNotBlank() || vm.filter.isNotBlank() ->
                                                 "No matches. Try a different search or filter."
                                             vm.tab == 1 ->

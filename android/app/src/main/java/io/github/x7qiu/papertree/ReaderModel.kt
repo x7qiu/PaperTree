@@ -18,6 +18,15 @@ data class OpenPaper(val paper: Paper, val download: Download, val page: Int)
 
 data class NoteVisit(val key: String, val jump: Backlink? = null)
 
+enum class RefreshMode {
+    Automatic,
+    Changes,
+    Full,
+}
+
+internal fun refreshDue(lastSuccess: Long, now: Long): Boolean =
+    lastSuccess <= 0 || now < lastSuccess || now - lastSuccess >= 5 * 60_000L
+
 enum class Appearance {
     System,
     Light,
@@ -37,7 +46,11 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
     private val jobs = Mutex()
     private val root = MutableStateFlow(prefs.getString("root", "").orEmpty())
     val rootId = root.asStateFlow()
-    val papers = root.flatMapLatest { dao.visible(it) }
+    // A returning screen can draw the last Room snapshot without waiting for Google.
+    val papers =
+        root
+            .flatMapLatest { dao.visible(it) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val downloads = dao.downloads()
     val recent = dao.progress()
     val browse =
@@ -100,6 +113,13 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
     var refreshing by mutableStateOf(false)
         private set
 
+    var refreshLabel by mutableStateOf("")
+        private set
+
+    private var requestedRefresh = RefreshMode.Changes
+    val shouldConnectOnStart: Boolean
+        get() = !refreshing && (client == null || refreshDue(lastSync, System.currentTimeMillis()))
+
     var busy by mutableStateOf("")
     var message by mutableStateOf("")
     var needsLogin by mutableStateOf(false)
@@ -154,7 +174,6 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
                     message = e.message?.take(180) ?: "Could not finish. Please retry."
                 } finally {
                     busy = ""
-                    refreshing = false
                 }
             }
         }
@@ -198,7 +217,12 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
             }
     }
 
-    fun beginAuthorization(browse: Boolean, update: Boolean = false) {
+    fun beginAuthorization(
+        browse: Boolean,
+        update: Boolean = false,
+        refreshMode: RefreshMode = RefreshMode.Changes,
+    ) {
+        requestedRefresh = refreshMode
         requestedUpdate = update
         if (update) updater.begin()
         requestedBrowse = browse
@@ -211,7 +235,13 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
         }
         client = Drive(token)
         needsLogin = false
-        if (requestedBrowse || root.value.isEmpty()) browse(listOf(googleRoot)) else refresh()
+        if (requestedBrowse || root.value.isEmpty()) browse(listOf(googleRoot))
+        else if (
+            requestedRefresh != RefreshMode.Automatic ||
+                refreshDue(lastSync, System.currentTimeMillis())
+        ) {
+            refresh(requireNotNull(client), requestedRefresh)
+        } else resumeUpdates()
     }
 
     fun failedAuth() {
@@ -253,47 +283,82 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
                 selected = null
             }
             folder = null
-            reload(drive)
+            refresh(drive, RefreshMode.Changes)
         }
     }
 
-    fun refresh() {
-        if (busy.isNotEmpty() || folder != null || root.value.isBlank()) return
-        job("Refreshing library") { reload(client ?: throw Expired()) }
-    }
-
-    private suspend fun reload(drive: Drive) {
+    // Catalog I/O is independent of foreground file jobs. Do not make an
+    // already-saved paper, a search result or a note wait behind a Drive scan.
+    internal fun refresh(source: ReadSource, mode: RefreshMode) {
+        if (refreshing || folder != null || root.value.isBlank()) return
+        val library = root.value
+        val full = mode == RefreshMode.Full
+        if (mode != RefreshMode.Automatic) message = ""
         refreshing = true
-        val skipped =
-            withContext(Dispatchers.IO) {
-                sync.sync(drive, root.value) { label ->
-                    viewModelScope.launch { if (busy.isNotEmpty()) busy = label }
-                }
+        refreshLabel =
+            when {
+                full -> "Full refresh"
+                mode == RefreshMode.Automatic && lastSync > 0 -> ""
+                else -> "Checking for changes"
             }
-        refreshing = false
-        lastSync = System.currentTimeMillis()
-        prefs.edit().putLong("synced", lastSync).apply()
-        if (skipped > 0)
-            message =
-                "Skipped $skipped incomplete or duplicate records. Check the library on your Mac."
-        if (wifi() && foreground) updateSaved(drive)
+        viewModelScope.launch {
+            try {
+                val skipped =
+                    withContext(Dispatchers.IO) {
+                        sync.sync(source, library, force = full) { label ->
+                            if (mode != RefreshMode.Automatic || lastSync == 0L) {
+                                launch(Dispatchers.Main.immediate) { refreshLabel = label }
+                            }
+                        }
+                    }
+                if (library != root.value) return@launch
+                lastSync = System.currentTimeMillis()
+                prefs.edit().putLong("synced", lastSync).apply()
+                if (skipped > 0)
+                    message =
+                        "Skipped $skipped incomplete or duplicate records. Check the library on your Mac."
+                else if (full) message = "Full refresh complete."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Expired) {
+                needsLogin = true
+                client = null
+                message = "Reconnect Drive to refresh. Saved papers are available offline."
+                return@launch
+            } catch (e: Exception) {
+                message =
+                    if (e is java.net.UnknownHostException || e is java.net.SocketTimeoutException)
+                        "Offline · Showing the saved library."
+                    else e.message?.take(180) ?: "Refresh failed. Showing the saved library."
+                return@launch
+            } finally {
+                refreshing = false
+                refreshLabel = ""
+            }
+            resumeUpdates()
+        }
     }
 
     fun resumeUpdates() {
         val drive = client ?: return
-        if (!foreground || !wifi() || busy.isNotEmpty() || root.value.isBlank()) return
-        job("Checking downloads") { updateSaved(drive) }
+        if (!foreground || !wifi() || refreshing || busy.isNotEmpty() || root.value.isBlank())
+            return
+        val library = root.value
+        viewModelScope.launch {
+            val updates = withContext(Dispatchers.IO) { dao.staleDownloads(library) }
+            if (
+                updates.isNotEmpty() &&
+                    library == root.value &&
+                    busy.isEmpty() &&
+                    !refreshing &&
+                    foreground
+            ) {
+                job("Checking downloads") { updateSaved(drive, updates) }
+            }
+        }
     }
 
-    private suspend fun updateSaved(drive: Drive) {
-        val updates =
-            withContext(Dispatchers.IO) {
-                dao.records(root.value).filter { p ->
-                    !p.hidden &&
-                        p.pdfId.isNotEmpty() &&
-                        dao.download(p.key)?.let { it.version != p.version() } == true
-                }
-            }
+    private suspend fun updateSaved(drive: Drive, updates: List<Paper>) {
         var failed = 0
         for (paper in updates) {
             if (!foreground || !wifi()) break

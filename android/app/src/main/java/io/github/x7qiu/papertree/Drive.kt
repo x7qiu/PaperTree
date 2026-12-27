@@ -7,6 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -24,21 +26,71 @@ class Drive(
     private val token: String,
     private val base: HttpUrl = "https://www.googleapis.com/drive/v3/files".toHttpUrl(),
     private val client: OkHttpClient = http,
-) : ReadSource {
+) : ChangeSource {
     companion object {
         const val SCOPE = "https://www.googleapis.com/auth/drive.readonly"
         private val http = OkHttpClient.Builder().followRedirects(false).build()
     }
 
-    private fun <T> get(url: HttpUrl, consume: (ResponseBody) -> T): T {
+    private fun <T> get(
+        url: HttpUrl,
+        changePage: Boolean = false,
+        consume: (ResponseBody) -> T,
+    ): T {
         val request =
             Request.Builder().url(url).header("Authorization", "Bearer $token").get().build()
         return client.newCall(request).execute().use { response ->
             if (response.code == 401) throw Expired()
+            if (changePage && (response.code == 410 || response.code == 400))
+                throw InvalidPageToken()
             if (!response.isSuccessful)
                 throw IOException("Drive request failed (${response.code}). Retry or check access.")
             consume(requireNotNull(response.body))
         }
+    }
+
+    private fun changesUrl() =
+        base.newBuilder().removePathSegment(base.pathSize - 1).addPathSegment("changes")
+
+    override fun startToken(): String {
+        val url =
+            changesUrl()
+                .addPathSegment("startPageToken")
+                .addQueryParameter("fields", "startPageToken")
+                .build()
+        return get(url) { JSONObject(it.string()).getString("startPageToken") }
+            .takeIf { it.isNotBlank() } ?: throw IOException("Missing Drive change token.")
+    }
+
+    override fun changes(token: String): ChangePage {
+        val url =
+            changesUrl()
+                .addQueryParameter("pageToken", token)
+                .addQueryParameter("pageSize", "1000")
+                .addQueryParameter("spaces", "drive")
+                .addQueryParameter("restrictToMyDrive", "true")
+                .addQueryParameter("includeRemoved", "true")
+                .addQueryParameter(
+                    "fields",
+                    "nextPageToken,newStartPageToken,changes(fileId,file(parents))",
+                )
+                .build()
+        val data = get(url, changePage = true) { JSONObject(it.string()) }
+        val entries = data.getJSONArray("changes")
+        val changes =
+            List(entries.length()) { i ->
+                val item = entries.getJSONObject(i)
+                val parents = item.optJSONObject("file")?.optJSONArray("parents")
+                DriveChange(
+                    item.getString("fileId"),
+                    List(parents?.length() ?: 0) { parents!!.getString(it) },
+                )
+            }
+        return ChangePage(
+            changes,
+            data.optString("nextPageToken"),
+            data.optString("newStartPageToken"),
+        )
     }
 
     override fun children(parent: String) = list(parent, false)
@@ -135,80 +187,157 @@ class Synchronizer(private val dao: LibraryDao, private val storage: File) {
         return papers to listing.named("Library.json")
     }
 
-    // Read all pages before inferring a removal. Never infer deletion from a bad record.
-    suspend fun sync(source: ReadSource, root: String, report: (String) -> Unit): Int {
+    private data class Scanned(val paper: Paper, val tracked: List<String>)
+
+    suspend fun sync(
+        source: ReadSource,
+        root: String,
+        force: Boolean = false,
+        report: (String) -> Unit,
+    ): Int {
+        val saved = if (force) null else dao.checkpoint(root)
+        val plan = planScan(source, saved)
+        if (!plan.inspect && saved != null) {
+            if (saved.token != plan.token) dao.save(saved.copy(token = requireNotNull(plan.token)))
+            return 0
+        }
+
+        // Refresh the authoritative folder list for additions, moves and deletions.
+        // Never interpret an unrelated Drive change as an instruction to download a file.
         val (papers, settings) = validate(source, root)
         val raw = source.text(settings)
         val catalog = Catalog.from(raw)
-        val folders =
-            source.children(papers.id).filter {
-                it.folder &&
-                    runCatching { UUID.fromString(it.name).toString().equals(it.name, true) }
-                        .getOrDefault(false)
-            }
-        val grouped = folders.groupBy { it.name.lowercase() }
+        val grouped =
+            source
+                .children(papers.id)
+                .filter { folder ->
+                    folder.folder &&
+                        runCatching {
+                                UUID.fromString(folder.name).toString().equals(folder.name, true)
+                            }
+                            .getOrDefault(false)
+                }
+                .groupBy { it.name.lowercase() }
         val previous = dao.records(root).associateBy { it.key }
-        var skipped = 0
-        fun importOne(uuid: String, matches: List<CloudFile>): Boolean {
-            val key = "$root:$uuid"
-            if (matches.size != 1) {
-                return false
+        val remap = dao.storedCatalog(root)?.json != raw
+        val tracked = mutableMapOf<String, List<String>>()
+        val updates = mutableListOf<Paper>()
+        val pending = mutableListOf<Pair<String, CloudFile>>()
+        for ((uuid, matches) in grouped) {
+            val folder = matches.singleOrNull()
+            val old = previous["$root:$uuid"]
+            val ids = plan.previous[uuid]
+            if (folder == null) {
+                tracked[uuid] = emptyList()
+            } else if (
+                old != null &&
+                    papers.id == plan.papersId &&
+                    uuid !in plan.dirty &&
+                    ids?.firstOrNull() == folder.id
+            ) {
+                tracked[uuid] = ids
+                if (remap) catalog.project(old).takeIf { it != old }?.let(updates::add)
+            } else {
+                pending += uuid to folder
             }
-            val files = source.children(matches.single().id)
-            try {
-                val metadata = requireNotNull(files.named("metadata.json"))
-                val note = files.named("notes.md")
-                val images = files.named("Images")?.takeIf { it.folder }
-                val stamp =
-                    // v1 cached names only. Refresh each old record once to recover its IDs.
-                    "v2|" +
-                        listOfNotNull(settings, metadata, note, images).joinToString("|") {
-                            it.id + ":" + it.revision
+        }
+        // Fetch in parallel, then apply the results and the cursor as one local transaction.
+        pending.chunked(4).forEachIndexed { batch, group ->
+            report("Reading library · ${batch*4+1} / ${pending.size}")
+            val results = coroutineScope {
+                group
+                    .map { (uuid, folder) ->
+                        async(Dispatchers.IO) {
+                            val old = previous["$root:$uuid"]
+                            scanPaper(source, root, catalog, settings, uuid, folder, old, force)
                         }
-                val old = previous[key]
-                val pdf = old?.pdfName?.takeIf { it.isNotBlank() }?.let { files.named(it) }
-                if (
-                    old != null &&
-                        !old.hidden &&
-                        old.stamp == stamp &&
-                        pdf?.id.orEmpty() == old.pdfId &&
-                        pdf?.revision.orEmpty() == old.revision &&
-                        images == null
-                )
-                    return true
-                val paper =
+                    }
+                    .awaitAll()
+            }
+            for ((i, result) in results.withIndex()) {
+                val uuid = group[i].first
+                tracked[uuid] = result?.tracked.orEmpty()
+                if (result != null && result.paper != previous[result.paper.key])
+                    updates.add(result.paper)
+            }
+        }
+        val removed =
+            previous.values
+                .filter { !it.hidden && it.key.substringAfter(':') !in grouped }
+                .map { it.key }
+        val checkpoint =
+            plan.token?.let {
+                DriveCheckpoint(root, it, papers.id, settings?.id, encodeTracked(tracked))
+            }
+        currentCoroutineContext().ensureActive()
+        dao.applyScan(SavedCatalog(root, raw), updates, removed, checkpoint)
+        return tracked.values.count { it.isEmpty() }
+    }
+
+    private fun scanPaper(
+        source: ReadSource,
+        root: String,
+        catalog: Catalog,
+        settings: CloudFile?,
+        uuid: String,
+        folder: CloudFile,
+        old: Paper?,
+        force: Boolean,
+    ): Scanned? {
+        val files = source.children(folder.id)
+        try {
+            val metadata = requireNotNull(files.named("metadata.json"))
+            val note = files.named("notes.md")
+            val images = files.named("Images")?.takeIf { it.folder }
+            val stamp =
+                "v2|" +
+                    listOfNotNull(settings, metadata, note, images).joinToString("|") {
+                        it.id + ":" + it.revision
+                    }
+            val paper =
+                if (!force && old != null && !old.hidden && old.stamp == stamp) {
+                    // Highlight edits often change just the PDF. The listing already
+                    // contains its revision, so no need to fetch notes or metadata.
+                    val pdf =
+                        old.pdfName
+                            .takeIf { it.isNotBlank() }
+                            ?.let { files.named(it) }
+                            ?.takeUnless { it.folder }
+                    old.copy(
+                        pdfId = pdf?.id.orEmpty(),
+                        revision = pdf?.revision.orEmpty(),
+                        sha = pdf?.sha256.orEmpty(),
+                    )
+                } else {
                     catalog
                         .parse(uuid, source.text(metadata), source.text(note), files, root)
                         .copy(stamp = stamp)
-                if (images != null && !paper.hidden && "Images/" in paper.notes)
-                    syncImages(source, images, paper)
-                dao.update(paper)
-            } catch (e: IllegalArgumentException) {
-                return false
-            } catch (e: org.json.JSONException) {
-                return false
+                }
+            val ids = mutableListOf(folder.id, metadata.id)
+            note?.let { ids += it.id }
+            if (paper.pdfId.isNotBlank()) ids += paper.pdfId
+            if (images != null) {
+                ids += images.id
+                if (!paper.hidden && "Images/" in paper.notes)
+                    ids += syncImages(source, images, paper, force)
             }
-            return true
+            return Scanned(paper, ids)
+        } catch (e: IllegalArgumentException) {
+            return null
+        } catch (e: org.json.JSONException) {
+            return null
         }
-        // Bound simultaneous requests, report progress once per group, and
-        // stop before the removal pass if Drive returns an incomplete list.
-        grouped.entries.chunked(4).forEachIndexed { batch, group ->
-            report("Reading library · ${batch * 4 + 1} / ${grouped.size}")
-            val results = coroutineScope {
-                group
-                    .map { (uuid, matches) -> async(Dispatchers.IO) { importOne(uuid, matches) } }
-                    .awaitAll()
-            }
-            skipped += results.count { !it }
-        }
-        previous.keys.filter { it.substringAfter(':') !in grouped }.forEach { dao.hide(it) }
-        dao.save(SavedCatalog(root, raw))
-        return skipped
     }
 
-    private fun syncImages(source: ReadSource, images: CloudFile, paper: Paper) {
+    private fun syncImages(
+        source: ReadSource,
+        images: CloudFile,
+        paper: Paper,
+        force: Boolean,
+    ): List<String> {
         val directory = File(storage, paper.key).apply { mkdirs() }
         val children = source.children(images.id)
+        val ids = mutableListOf<String>()
         for (image in children) {
             if (
                 image.folder ||
@@ -217,8 +346,21 @@ class Synchronizer(private val dao: LibraryDao, private val storage: File) {
                     children.named(image.name) == null
             )
                 continue
+            ids += image.id
             val target = File(directory, image.name)
-            if (target.exists()) continue // Mac image filenames are immutable UUIDs.
+            if (!force && target.isFile && image.sha256.isNotBlank()) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                target.inputStream().use { stream ->
+                    val buffer = ByteArray(65536)
+                    while (true) {
+                        val n = stream.read(buffer)
+                        if (n < 0) break
+                        digest.update(buffer, 0, n)
+                    }
+                }
+                val local = digest.digest().joinToString("") { "%02x".format(it) }
+                if (local.equals(image.sha256, true)) continue
+            }
             val temp = File.createTempFile("img", ".part", directory)
             try {
                 temp.outputStream().use { source.read(image, it) }
@@ -227,6 +369,7 @@ class Synchronizer(private val dao: LibraryDao, private val storage: File) {
                 temp.delete()
             }
         }
+        return ids
     }
 
     // Only missing files belong to Download All. Existing copies keep their

@@ -58,31 +58,41 @@ data class Catalog(
         val pdf = if (filename.isEmpty()) null else files.named(filename)?.takeUnless { it.folder }
         val venue = m.optString("venue")
         val tags = m.optJSONArray("tags").strings().distinct().sortedBy { it.lowercase() }
+        val ids = m.optJSONArray("collections").strings().map { it.lowercase() }.distinct()
+        return project(
+            Paper(
+                collectionIds = ids.joinToString("\n"),
+                key = "$root:${id.lowercase()}",
+                root = root,
+                title = m.optString("title").ifBlank { "Untitled" },
+                authors = m.optString("authors"),
+                year = m.optString("year"),
+                venue = venue,
+                summary = m.optString("abstract"),
+                tags = tags.joinToString("\n"),
+                notes = notes,
+                hidden = m.optBoolean("trashed"),
+                pdfId = pdf?.id.orEmpty(),
+                pdfName = filename,
+                revision = pdf?.revision.orEmpty(),
+                sha = pdf?.sha256.orEmpty(),
+            )
+        )
+    }
+
+    // Folder names, tag ancestry and venue aliases can change without any change
+    // to the per-paper metadata files. Recompute these fields from local IDs.
+    fun project(paper: Paper): Paper {
+        val tags = paper.tags.lines().filter(String::isNotBlank)
         val ancestorTags = mutableSetOf<String>()
         tags.forEach { tag ->
             var parent = parents[tag.lowercase()]
             while (parent != null && ancestorTags.add(parent)) parent = parents[parent.lowercase()]
         }
-        val ids = m.optJSONArray("collections").strings().map { it.lowercase() }.distinct()
-        return Paper(
-            collectionIds = ids.joinToString("\n"),
-            key = "$root:${id.lowercase()}",
-            root = root,
-            title = m.optString("title").ifBlank { "Untitled" },
-            authors = m.optString("authors"),
-            year = m.optString("year"),
-            venue = venue,
-            displayVenue = aliases[venue.lowercase()] ?: venue,
-            summary = m.optString("abstract"),
-            tags = tags.joinToString("\n"),
+        return paper.copy(
+            displayVenue = aliases[paper.venue.lowercase()] ?: paper.venue,
             ancestors = ancestorTags.joinToString("\n"),
-            collections = ids.mapNotNull { folders[it] }.joinToString("\n"),
-            notes = notes,
-            hidden = m.optBoolean("trashed"),
-            pdfId = pdf?.id.orEmpty(),
-            pdfName = filename,
-            revision = pdf?.revision.orEmpty(),
-            sha = pdf?.sha256.orEmpty(),
+            collections = paper.collectionIds.lines().mapNotNull { folders[it] }.joinToString("\n"),
         )
     }
 
@@ -183,6 +193,35 @@ fun searchExpression(input: String): String =
 
 @Dao
 interface LibraryDao {
+    @Query("SELECT * FROM DriveCheckpoint WHERE root=:root")
+    fun checkpoint(root: String): DriveCheckpoint?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun save(checkpoint: DriveCheckpoint)
+
+    @Query("DELETE FROM DriveCheckpoint WHERE root=:root") fun clearCheckpoint(root: String)
+
+    @Query("SELECT * FROM SavedCatalog WHERE root=:root")
+    fun storedCatalog(root: String): SavedCatalog?
+
+    // A failed write or interrupted scan cannot advance the token beyond its records.
+    @Transaction
+    fun applyScan(
+        catalog: SavedCatalog,
+        changes: List<Paper>,
+        removed: List<String>,
+        checkpoint: DriveCheckpoint?,
+    ) {
+        for (paper in changes) update(paper)
+        for (key in removed) hide(key)
+        if (storedCatalog(catalog.root) != catalog) save(catalog)
+        if (checkpoint != null) save(checkpoint) else clearCheckpoint(catalog.root)
+    }
+
+    @Query(
+        "SELECT p.* FROM Paper p INNER JOIN Download d ON p.`key`=d.paperKey WHERE p.root=:root AND p.hidden=0 AND p.pdfId!='' AND d.version != (p.pdfId || ':' || p.revision)"
+    )
+    fun staleDownloads(root: String): List<Paper>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun save(catalog: SavedCatalog)
 
     @Query("SELECT * FROM SavedCatalog WHERE root=:root")
@@ -267,9 +306,16 @@ interface LibraryDao {
 
 @Database(
     entities =
-        [Paper::class, Download::class, Progress::class, Passage::class, SavedCatalog::class],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+        [
+            Paper::class,
+            Download::class,
+            Progress::class,
+            Passage::class,
+            SavedCatalog::class,
+            DriveCheckpoint::class,
+        ],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao

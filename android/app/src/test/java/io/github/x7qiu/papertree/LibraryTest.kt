@@ -98,4 +98,61 @@ class LibraryTest {
             assertEquals(3, server.requestCount)
         }
     }
+
+    @Test
+    fun changeFeedIsReadOnlyAndRequestsOnlyIdsAndParents() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"startPageToken":"a+b"}"""))
+            server.enqueue(
+                MockResponse()
+                    .setBody(
+                        """{"changes":[{"fileId":"removed"},{"fileId":"moved","file":{"parents":["parent"]}}],"newStartPageToken":"new"}"""
+                    )
+            )
+            val drive = Drive("dummy", server.url("/drive/v3/files"))
+            val page = drive.changes(drive.startToken())
+            assertEquals("new", page.checkpoint)
+            assertEquals(
+                listOf(DriveChange("removed", emptyList()), DriveChange("moved", listOf("parent"))),
+                page.changes,
+            )
+            val first = server.takeRequest()
+            assertEquals("GET", first.method)
+            assertEquals("/drive/v3/changes/startPageToken", first.requestUrl!!.encodedPath)
+            val second = server.takeRequest()
+            assertEquals("GET", second.method)
+            val url = second.requestUrl!!
+            assertEquals("/drive/v3/changes", url.encodedPath)
+            assertEquals("true", url.queryParameter("includeRemoved"))
+            assertEquals("true", url.queryParameter("restrictToMyDrive"))
+            assertEquals("a+b", url.queryParameter("pageToken"))
+            assertEquals(
+                "nextPageToken,newStartPageToken,changes(fileId,file(parents))",
+                url.queryParameter("fields"),
+            )
+            assertEquals("https://www.googleapis.com/auth/drive.readonly", Drive.SCOPE)
+        }
+    }
+
+    @Test
+    fun onlyRejectedCursorsTriggerRecovery() {
+        MockWebServer().use { server ->
+            val drive = Drive("dummy", server.url("/drive/v3/files"))
+            for (code in listOf(400, 410, 401, 429, 503)) {
+                server.enqueue(MockResponse().setResponseCode(code))
+                val e = assertThrows(IOException::class.java) { drive.changes("bad") }
+                assertEquals(code == 400 || code == 410, e is InvalidPageToken)
+                assertEquals(code == 401, e is Expired)
+            }
+        }
+    }
+
+    @Test
+    fun shortReturnsSkipAutomaticChecksButClockReversalDoesNot() {
+        assertTrue(refreshDue(0, 1000))
+        assertFalse(refreshDue(8000, 8000))
+        assertFalse(refreshDue(8000, 307999))
+        assertTrue(refreshDue(8000, 308000))
+        assertTrue(refreshDue(8000, 1))
+    }
 }

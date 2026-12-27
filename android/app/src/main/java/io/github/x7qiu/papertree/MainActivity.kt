@@ -43,7 +43,12 @@ class MainActivity : ComponentActivity() {
             if (token.isNullOrBlank()) model.failedAuth() else model.authorized(token)
         }
 
-    private fun connect(browse: Boolean, interactive: Boolean, update: Boolean = false) {
+    private fun connect(
+        browse: Boolean,
+        interactive: Boolean,
+        update: Boolean = false,
+        mode: RefreshMode = RefreshMode.Changes,
+    ) {
         if (authorizing) {
             if (update)
                 model.updater.fail(
@@ -51,9 +56,10 @@ class MainActivity : ComponentActivity() {
                 )
             return
         }
-        if (!update && (model.busy.isNotBlank() || model.updater.state != null)) return
+        if (!update && (model.busy.isNotBlank() || model.refreshing || model.updater.state != null))
+            return
         authorizing = true
-        model.beginAuthorization(browse, update)
+        model.beginAuthorization(browse, update, mode)
         val request =
             AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(Drive.SCOPE))).build()
         identity
@@ -82,7 +88,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            PaperTree(model, checkUpdates = { connect(false, true, update = true) }) { browse ->
+            PaperTree(
+                model,
+                checkUpdates = { connect(false, true, update = true) },
+                fullRefresh = { connect(false, true, mode = RefreshMode.Full) },
+            ) { browse ->
                 connect(browse, true)
             }
         }
@@ -94,8 +104,10 @@ class MainActivity : ComponentActivity() {
         wifi = model.wifi()
         requireNotNull(getSystemService(ConnectivityManager::class.java))
             .registerDefaultNetworkCallback(callback)
-        if (model.rootId.value.isNotBlank() && model.folder == null && !authorizing)
-            connect(false, false)
+        if (model.rootId.value.isNotBlank() && model.folder == null && !authorizing) {
+            if (model.shouldConnectOnStart) connect(false, false, mode = RefreshMode.Automatic)
+            else model.resumeUpdates()
+        }
     }
 
     override fun onStop() {

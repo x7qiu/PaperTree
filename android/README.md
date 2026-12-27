@@ -66,6 +66,16 @@ Use a device with Google Play services and the Google account that can access yo
 
 If the account is managed by an organization, its administrator may restrict Drive access. If authorization fails, check the account, package name, signing fingerprint, and API enablement first.
 
+## Refresh the library
+
+PaperTree displays the local library while Drive is responding. You can search, open notes and read saved PDFs during a refresh. The first sync for each library after upgrading to 1.4 scans the folders once to remember their Drive IDs.
+
+- **Automatic check.** When PaperTree comes to the foreground, it skips the library check if the last successful refresh was less than five minutes ago.
+- **Refresh icon or pull down.** Check for changes immediately. A quiet library usually needs one Drive change page. PaperTree rechecks affected folders and updates collection names, tag ancestry and venue aliases locally.
+- **⋮ → Full Refresh.** Ignore the saved change token and file stamps. Recheck all paper folders and reread metadata, notes, and referenced images. This keeps downloads and reading positions intact. **Download All** is a separate action.
+
+The [Google Drive change feed](https://developers.google.com/workspace/drive/api/reference/rest/v3/changes/list) spans My Drive. PaperTree requests only file and parent IDs from it, discards unrelated changes, and saves a checkpoint per library on the device. It uses the same read-only scope. An interrupted check keeps the previous checkpoint. A rejected token triggers a fresh scan.
+
 ## Read offline
 
 - Open **Collections & filters** to browse collections, Smart Collections, tags, venues, and years. Expand or collapse branches with the chevrons. A parent counts each paper once, even if it belongs to several children. Counts ignore temporary searches and exclude Trash.
@@ -75,7 +85,7 @@ If the account is managed by an organization, its administrator may restrict Dri
 - Select a paper and choose **Download and read**. Tap a matching page to jump directly to it. Pinch or double-tap to zoom and tap once to hide the reader controls.
 - Open **Notes** beside the PDF in wide windows. Narrow windows show notes on a separate screen. Notes are read-only and use local PNG attachments.
 - Downloads remain until **Remove download**, app data removal or uninstall. Removing a download preserves the paper details, notes and last page. The Mac and other devices are unaffected.
-- Refresh on app open or pull down in the library. While the app is active, newer PDFs replace saved PDFs over Wi-Fi after successful verification and indexing. On cellular, use **Download now** to update manually. The first download of a paper uses the current connection.
+- While the app is active, newer PDFs replace saved PDFs over Wi-Fi after successful verification and indexing. On cellular, use **Download now** to update manually. The first download of a paper uses the current connection.
 - Changing libraries hides prior results. A paper removed or trashed on the Mac is hidden after sync. Saved copies stay local. No history, account tokens or page positions are written to the shared folder.
 
 ## Verification
