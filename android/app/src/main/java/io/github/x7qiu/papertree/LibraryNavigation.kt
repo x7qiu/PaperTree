@@ -398,18 +398,16 @@ fun PagePicker(
                 )
                 Button({ number?.let(jump) }, enabled = number != null) { Text("Go to page") }
             }
-            Text("Highlights by page", style = MaterialTheme.typography.titleMedium)
+            Text("Highlights and comments by page", style = MaterialTheme.typography.titleMedium)
             if (highlights.isEmpty())
                 Text(
-                    "No indexed highlights in this PDF.",
+                    "No indexed highlights or comments in this PDF.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             LazyColumn(Modifier.heightIn(max = 430.dp)) {
                 items(highlights) { hit ->
                     ListItem(
-                        headlineContent = {
-                            Text(hit.body, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                        },
+                        headlineContent = { Text(hit.body) },
                         overlineContent = { Text("Page ${hit.position}") },
                         modifier = Modifier.clickable { jump(hit.position) },
                     )

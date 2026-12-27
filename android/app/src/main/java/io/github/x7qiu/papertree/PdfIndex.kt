@@ -1,5 +1,6 @@
 package io.github.x7qiu.papertree
 
+import android.graphics.Matrix
 import android.graphics.RectF
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -8,28 +9,56 @@ import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationTextMarku
 import com.tom_roush.pdfbox.text.PDFTextStripperByArea
 import java.io.File
 
-// Extract text and annotation geometry independently of the OS PDF API level.
-// PDF coordinates start at the lower left. Text regions use the rotated top left.
-internal fun PDPage.region(points: List<Float>): RectF {
+// Both search and the reader use the top-left origin of the rotated crop box.
+internal fun PDPage.displayMatrix(): Matrix {
     val box = cropBox
-    val xy =
-        points.chunked(2).map { (px, py) ->
-            val x = px - box.lowerLeftX
-            val y = py - box.lowerLeftY
-            when (rotation) {
-                90 -> y to x
-                180 -> box.width - x to y
-                270 -> box.height - y to box.width - x
-                else -> x to box.height - y
-            }
+    return Matrix().apply {
+        setScale(1f, -1f)
+        postTranslate(-box.lowerLeftX, box.upperRightY)
+        postRotate(rotation.toFloat())
+        when (rotation) {
+            90 -> postTranslate(box.height, 0f)
+            180 -> postTranslate(box.width, box.height)
+            270 -> postTranslate(0f, box.width)
         }
-    return RectF(
-            xy.minOf { it.first },
-            xy.minOf { it.second },
-            xy.maxOf { it.first },
-            xy.maxOf { it.second },
+    }
+}
+
+internal fun PDAnnotationTextMarkup.quads(): List<List<Float>> {
+    val quads =
+        quadPoints
+            ?.toList()
+            ?.chunked(8)
+            ?.filter { it.size == 8 && it.all(Float::isFinite) }
+            .orEmpty()
+    if (quads.isNotEmpty()) return quads
+    val r = rectangle ?: return emptyList()
+    return listOf(
+        listOf(
+            r.lowerLeftX,
+            r.upperRightY,
+            r.upperRightX,
+            r.upperRightY,
+            r.lowerLeftX,
+            r.lowerLeftY,
+            r.upperRightX,
+            r.lowerLeftY,
         )
-        .apply { inset(-0.5f, -0.5f) }
+    )
+}
+
+private fun Matrix.region(points: List<Float>): RectF {
+    val coords = points.chunked(2)
+    return RectF(
+            coords.minOf { it[0] },
+            coords.minOf { it[1] },
+            coords.maxOf { it[0] },
+            coords.maxOf { it[1] },
+        )
+        .apply {
+            mapRect(this)
+            inset(-0.5f, -0.5f)
+        }
 }
 
 fun extractPages(
@@ -52,23 +81,13 @@ fun extractPages(
                 }
             val boxes = mutableListOf<String>()
             val comments = mutableSetOf<String>()
+            val transform = page.displayMatrix()
             for (annotation in page.annotations) {
+                if (annotation.isHidden || annotation.isNoView) continue
                 if (annotation is PDAnnotationTextMarkup) {
-                    val quads =
-                        annotation.quadPoints
-                            ?.toList()
-                            ?.chunked(8)
-                            ?.filter { it.size == 8 }
-                            .orEmpty()
-                    val areas =
-                        if (quads.isNotEmpty()) quads
-                        else {
-                            val r = annotation.rectangle ?: continue
-                            listOf(listOf(r.lowerLeftX, r.lowerLeftY, r.upperRightX, r.upperRightY))
-                        }
-                    for (quad in areas) {
+                    for (quad in annotation.quads()) {
                         val id = "mark${boxes.size}"
-                        stripper.addRegion(id, page.region(quad))
+                        stripper.addRegion(id, transform.region(quad))
                         boxes += id
                     }
                 }

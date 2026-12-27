@@ -81,7 +81,9 @@ The [Google Drive change feed](https://developers.google.com/workspace/drive/api
 - Open **Collections & filters** to browse collections, Smart Collections, tags, venues, and years. Expand or collapse branches with the chevrons. A parent counts each paper once, even if it belongs to several children. Counts ignore temporary searches and exclude Trash.
 - Search details and notes after the first sync. Search matches word prefixes. PDF and highlight results, including Smart Collection totals, cover indexed downloads. Android uses its own local search engine, so saved text searches can differ from the Mac.
 - Tap a citation in a note to preview the paper and open its PDF or notes. Use the tabs to switch between notes. In the cited paper’s details, **Referenced in Notes** groups mentions by source paper. Tap an excerpt to scroll to the highlighted paragraph. This section appears only when another active paper’s note links to it.
-- Tap the page counter to jump to a page or browse indexed highlights. Change **Appearance** in the overflow menu to follow the system or select light or dark mode.
+- The reader draws embedded PDF highlights, underlines, strikeouts and ink. Text comments appear as small markers. Tap the page counter to read indexed highlights and comments or jump to a page.
+- Save annotations into the library PDF on the Mac. After Drive syncs, close the paper on Android and refresh over Wi-Fi, or tap **Download now** when an update is available. Annotations stored only inside another app are unavailable.
+- Change **Appearance** in the overflow menu to follow the system or select light or dark mode.
 - Select a paper and choose **Download and read**. Tap a matching page to jump directly to it. Pinch or double-tap to zoom and tap once to hide the reader controls.
 - Open **Notes** beside the PDF in wide windows. Narrow windows show notes on a separate screen. Notes are read-only and use local PNG attachments.
 - Downloads remain until **Remove download**, app data removal or uninstall. Removing a download preserves the paper details, notes and last page. The Mac and other devices are unaffected.

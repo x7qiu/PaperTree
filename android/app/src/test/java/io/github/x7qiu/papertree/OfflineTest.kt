@@ -255,15 +255,23 @@ class OfflineTest {
     }
 }
 
-// A tiny ASCII PDF with selectable text and one real highlight on page seven.
-private fun samplePDF(word: String): ByteArray {
+// A tiny ASCII PDF with selectable text and embedded annotations on page seven.
+internal fun samplePDF(
+    word: String,
+    pageSettings: String = "",
+    marks: List<String> =
+        listOf(
+            "/Subtype /Highlight /Rect [39 635 160 655] /QuadPoints [39 655 160 655 39 635 160 635] /C [1 1 0]"
+        ),
+): ByteArray {
     val objects =
         mutableListOf(
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Count 7 /Kids [${(3..9).joinToString(" "){"$it 0 R"}}] >>",
         )
     for (i in 3..9) {
-        val annotation = if (i == 9) "/Annots [13 0 R]" else ""
+        val references = marks.indices.joinToString(" ") { "${it + 13} 0 R" }
+        val annotation = if (i == 9) "$pageSettings /Annots [$references]" else ""
         objects +=
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] " +
                 "/Resources << /Font << /F1 10 0 R >> >> /Contents ${if(i==9) 12 else 11} 0 R $annotation >>"
@@ -273,8 +281,7 @@ private fun samplePDF(word: String): ByteArray {
         val stream = "BT /F1 14 Tf 40 640 Td ($line) Tj ET\n"
         objects += "<< /Length ${stream.length} >>\nstream\n${stream}endstream"
     }
-    objects +=
-        "<< /Type /Annot /Subtype /Highlight /Rect [39 635 160 655] /QuadPoints [39 655 160 655 39 635 160 635] /C [1 1 0] >>"
+    for (mark in marks) objects += "<< /Type /Annot $mark >>"
     val data = StringBuilder("%PDF-1.4\n")
     val offsets =
         objects.mapIndexed { n, obj ->

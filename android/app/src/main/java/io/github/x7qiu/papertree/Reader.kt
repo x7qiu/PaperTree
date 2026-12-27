@@ -182,6 +182,7 @@ private class NoteScroller(context: android.content.Context) : ScrollView(contex
 private class Pages(file: File) : AutoCloseable {
     private val renderer =
         PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
+    private val annotations = PdfAnnotations(file)
     private var closed = false
 
     @Synchronized
@@ -198,6 +199,7 @@ private class Pages(file: File) : AutoCloseable {
                 .also {
                     it.eraseColor(android.graphics.Color.WHITE)
                     page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    annotations.draw(index, it)
                 }
         }
     }
@@ -205,7 +207,11 @@ private class Pages(file: File) : AutoCloseable {
     @Synchronized
     override fun close() {
         closed = true
-        renderer.close()
+        try {
+            renderer.close()
+        } finally {
+            annotations.close()
+        }
     }
 }
 
