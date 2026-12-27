@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-Scripts/swiftpm.sh build -c release
+Scripts/swiftpm.sh build -c release "$@"
 target="dist/PaperTree.app"
 mkdir -p "$target/Contents/"{MacOS,Resources}
 # Replace the executable without truncating the image of a running app.

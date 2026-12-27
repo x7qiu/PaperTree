@@ -6,7 +6,7 @@ if [[ -n "${1:-}" && "$1" != "v$version" ]]; then
   echo "Expected tag v$version, got $1" >&2
   exit 1
 fi
-Scripts/build.sh
+Scripts/build.sh --arch arm64
 cd dist
 arch="$(lipo -archs PaperTree.app/Contents/MacOS/PaperTree)"
 if [[ "$arch" != arm64 ]]; then

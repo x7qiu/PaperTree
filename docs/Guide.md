@@ -224,4 +224,4 @@ npm run build
 
 Android and macOS have separate versions. For Android, follow the [private signing and update instructions](../android/README.md#check-for-updates-on-android). The `vX.Y.Z` Git tags trigger the Mac release workflow.
 
-Run `Scripts/package.sh` on Apple Silicon to build and verify the ZIP and SHA-256 file in `dist/`. To publish a version, update the version and build number in `Resources/Info.plist`, update [the release notes](../RELEASE_NOTES.md), and push a matching `vX.Y.Z` tag after the checks on main pass. GitHub Actions tests the tagged source, verifies the packaged app, and publishes both files on GitHub Releases.
+Run `Scripts/package.sh` on a Mac to build and verify the Apple Silicon ZIP and SHA-256 file in `dist/`. The workflow runs tests on the host Mac and explicitly builds the release for arm64. To publish a version, update the version and build number in `Resources/Info.plist`, update [the release notes](../RELEASE_NOTES.md), and push a matching `vX.Y.Z` tag after the checks on main pass. GitHub Actions tests the tagged source, verifies the packaged app, and publishes both files on GitHub Releases.
