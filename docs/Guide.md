@@ -52,6 +52,8 @@ The paper list, details and venue tree use display names. Search and Smart Colle
 
 Select one or more papers and press **⌘N**. Each paper opens in its own tab in the Notes window. Open the same paper again to return to its tab. Use **⌘W** to close the current tab.
 
+<img src="screenshots/tabs.png" width="660" alt="Three notes open in Mac tabs, with Saved and Save in the bottom right">
+
 PaperTree saves each note to its own `notes.md` about 650 milliseconds after you stop typing. Switching tabs, leaving the editor, closing a tab or quitting also triggers a save. Click **Save** in the bottom right or press **⌘S** to save immediately. **Saved** means the local file is up to date. Google Drive syncs it separately. If another device changed the note, check **History** before reloading.
 
 The Live Editor displays headings, emphasis, quotes, lists, tables, local images, math and fenced code in place. Click inside formatted text to edit its Markdown. Click a rendered equation, image or table to reveal its source. Move the cursor outside it to see the result.
@@ -124,7 +126,7 @@ PaperTree shows a saved abstract first. Otherwise it looks for a labelled abstra
 
 Scans and unusual layouts may give incomplete results. Use **Add…** to paste an abstract, or **Look Up Online** for an empty abstract when a DOI or arXiv ID is available. The lookup changes only the draft until you save.
 
-<img src="screenshots/details.png" width="405" alt="Paper details with the abstract, links to citations, tags, notes and BibTeX">
+<img src="screenshots/details.png" width="405" alt="Paper details with paragraph backlinks, abstract, tags and collections">
 
 ## Explore citations
 

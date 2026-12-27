@@ -14,6 +14,17 @@
 
 Drop in PDFs or BibTeX. Drag papers onto [collections](docs/Guide.md#collections) in the sidebar. Each paper can belong to several collections. Double-click to read and highlight it in your PDF viewer.
 
+<table>
+<tr>
+<td width="34%" valign="top"><img src="docs/screenshots/collections.png" alt="Seminar expanded into two subcollections with paper counts"></td>
+<td valign="top">
+<h3>Nest collections</h3>
+<p>Drag a collection onto another. Drop it on <strong>Collections</strong> to bring it back to the top level.</p>
+<p>Parents count each paper once. Smart Collections count matching papers.</p>
+</td>
+</tr>
+</table>
+
 ## Read on Android
 
 Open your Mac library from Google Drive. Browse **Favourites** and nested collections. Search notes and downloaded PDFs. Tap **Download All** before a trip.
@@ -63,11 +74,24 @@ Select one or more papers and press **⌘N**. Each note opens in its own tab. Cl
 </tr>
 </table>
 
-Type **@** to cite another paper. Hover to preview it. ⌘-click to open its notes. In **Referenced in Notes**, click an excerpt to [jump back to the paragraph](docs/Guide.md#link-papers-in-notes).
-
 Paste screenshots. Use **Tab** and **Shift+Tab** to move list items. Adjust text size with **⌘+** and **⌘−**.
 
 Notes autosave as <code>notes.md</code>. Press **⌘S** to save immediately. Restore earlier versions from **History**. [Editing shortcuts](docs/Guide.md#write-notes)
+
+## Link papers and notes
+
+Type **@** to search your library. Press **Return** to cite a paper. Hover to preview it. **⌘-click** to open its notes in a tab.
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/mention.png" alt="Searching for a paper with @canopy"></td>
+<td width="50%" valign="top"><img src="docs/screenshots/preview.png" alt="Citation preview with actions to open the PDF or notes"></td>
+</tr>
+</table>
+
+Select the cited paper. In **Referenced in Notes**, click an excerpt to [jump back to the paragraph](docs/Guide.md#link-papers-in-notes).
+
+<p align="center"><img src="docs/screenshots/backlinks.png" width="430" alt="Backlinks from two notes to the selected paper"></p>
 
 ## See why a paper matched
 
@@ -134,7 +158,7 @@ Choose Light, Dark or System in **View → Appearance**. Open **PaperTree → Se
 
 **Mac** · Requires macOS 14+ on Apple Silicon. Unzip the [latest release](https://github.com/x7qiu/PaperTree/releases/latest). Move PaperTree to Applications.
 
-The screenshots and guide describe the current source. [Build from source](#development) for note tabs, paragraph backlinks and collection drag-and-drop added since the Mac 1.4.0 release.
+[What’s new in Mac 1.5.0](https://github.com/x7qiu/PaperTree/releases/tag/v1.5.0) · Note tabs, paragraph backlinks and nested collections.
 
 The app is ad-hoc signed. Apple has not notarized it. [macOS may block it.](https://support.apple.com/en-us/102445)
 
