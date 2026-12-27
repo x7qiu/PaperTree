@@ -1,10 +1,31 @@
 # PaperTree for Android
 
+[PaperTree](../README.md) · [Build and sign](#build-and-sign) · [Connect Drive](#connect-google-drive) · [Update](#check-for-updates-on-android) · [Refresh](#refresh-the-library)
+
 A personal, read-only companion to the Mac library. Open the same Google Drive folder on a phone or tablet. The Android app stores downloads, reading positions and search data on each device.
 
 <img src="screenshots/library-light.png" alt="Phone in light mode with color-coded tags and Download All" width="24%"> <img src="screenshots/library-dark.png" alt="Tablet in dark mode with the selected paper and its notes action" width="73%">
 
 These previews use sample records. A blue check marks a saved PDF. A gold document icon indicates notes.
+
+## Android 1.5.0
+
+Star a paper on your Mac. After Drive syncs, open **Collections & filters → Favourites** on Android. The count excludes Trash. Search within the list, even offline. Change stars on the Mac.
+
+**Upgrading from an earlier version?** Install over the existing app. Open it online and let the first refresh finish. PaperTree reads the missing star information once. Your saved PDFs and reading positions stay on the device. You can keep reading during the refresh.
+
+<table>
+<tr>
+<td width="38%"><img src="screenshots/highlight.png" alt="Sample PDF page with the sentence below a bar chart highlighted in yellow"></td>
+<td valign="top">
+<h3>Read annotations</h3>
+<p>Highlights, underlines, strikeouts and ink appear on the page. Small markers indicate text comments.</p>
+<p>Tap the page counter to read <strong>Highlights and comments by page</strong>. Tap an entry to jump to it.</p>
+<p>Save edits into the library PDF on your Mac. Let Drive finish syncing. Close the paper on Android and refresh over Wi-Fi. If you see <strong>Update available</strong>, tap <strong>Download now</strong>.</p>
+<p>Marks stored only inside another viewer stay in that viewer.</p>
+</td>
+</tr>
+</table>
 
 ## Download All
 
@@ -13,6 +34,8 @@ Tap **Download All** beside the paper count. This saves missing PDFs from the en
 **Wi-Fi only** is on by default. Clear it to use mobile data. Keep the app open during a large transfer. The progress bar shows the current paper and **Cancel** stops the batch. To resume after an interruption, tap **Download All** again. Completed files stay on this device. If an individual PDF fails, PaperTree continues with the others and reports the failure count.
 
 ## Build and sign
+
+The Android reader is a personal build for Android 8.0 or later with Google Play services. Use your own signing key and [Android OAuth client](#connect-google-drive). Keep the APK private.
 
 Open this directory in Android Studio. Set the Gradle JDK to **17**. Install Android SDK Platform 35, Build Tools 35.0.0 and platform tools through the SDK Manager. On an Apple Silicon Mac with Homebrew's OpenJDK 17 and command-line tools, the equivalent setup from this directory is
 
@@ -46,7 +69,7 @@ After building, double-click [Update PaperTree.command](<Update PaperTree.comman
 
 1. **USB or paired Wi-Fi.** Enable debugging on the device, authorize this Mac, and select the device number in the helper. It runs `adb install -r` on that device only.
 2. **Pair with a code.** Put both devices on the same trusted Wi-Fi. On Android 11 or later, open **Developer options → Wireless debugging → Pair device with pairing code**. Keep the popup open. Enter its **IP address and port** in the Mac helper, then enter the six-digit code at the ADB prompt. If the tablet is already listed as paired, use option 1 instead.
-3. **Drive for desktop.** To avoid enabling debugging, choose this option and confirm the copy. The helper places only the signed APK in **My Drive → PaperTree Updates**. Star that folder on the tablet for future updates. Open the new version there and confirm installation. This option requires one local Google Drive account.
+3. **Drive for desktop.** To avoid enabling debugging, choose this option and confirm the copy. The helper places only the signed APK in **My Drive → PaperTree Updates**. For the first install, open the APK in Drive on the device. For later builds, use **⋮ → Check for Updates** in PaperTree. This option requires one local Google Drive account.
 4. **QR pairing** appears when supported. Scan the code using **Pair device with QR code**. If discovery stalls, the helper switches to option 2 after 45 seconds.
 
 If pairing succeeds but the tablet does not appear automatically, enter **IP address & port** from the main Wireless debugging screen. This connection port differs from the short-lived pairing port. If both devices are on the same trusted network and the Mac cannot connect, check Terminal’s Local Network access in macOS Privacy & Security. A guest network may prevent devices from reaching one another. Turn debugging off when finished. See [Android’s wireless debugging instructions](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi).
@@ -68,7 +91,7 @@ If the account is managed by an organization, its administrator may restrict Dri
 
 ## Refresh the library
 
-PaperTree displays the local library while Drive is responding. You can search, open notes and read saved PDFs during a refresh. The first sync for each library after upgrading to 1.4 scans the folders once to remember their Drive IDs.
+PaperTree displays the local library while Drive is responding. You can search, open notes and read saved PDFs during a refresh. The first sync records Drive IDs so later checks can skip unchanged papers.
 
 - **Automatic check.** When PaperTree comes to the foreground, it skips the library check if the last successful refresh was less than five minutes ago.
 - **Refresh icon or pull down.** Check for changes immediately. A quiet library usually needs one Drive change page. PaperTree rechecks affected folders and updates collection names, tag ancestry and venue aliases locally.
@@ -79,11 +102,8 @@ The [Google Drive change feed](https://developers.google.com/workspace/drive/api
 ## Read offline
 
 - Open **Collections & filters** to browse collections, Smart Collections, tags, venues, and years. Expand or collapse branches with the chevrons. A parent counts each paper once, even if it belongs to several children. Counts ignore temporary searches and exclude Trash.
-- Open **Collections & filters → Favourites** to see papers starred on your Mac. Stars appear beside titles and in paper details. You can search your favourites offline after syncing. To change a star, use the Mac app and refresh Android once Drive has synced.
 - Search details and notes after the first sync. Search matches word prefixes. PDF and highlight results, including Smart Collection totals, cover indexed downloads. Android uses its own local search engine, so saved text searches can differ from the Mac.
 - Tap a citation in a note to preview the paper and open its PDF or notes. Use the tabs to switch between notes. In the cited paper’s details, **Referenced in Notes** groups mentions by source paper. Tap an excerpt to scroll to the highlighted paragraph. This section appears only when another active paper’s note links to it.
-- The reader draws embedded PDF highlights, underlines, strikeouts and ink. Text comments appear as small markers. Tap the page counter to read indexed highlights and comments or jump to a page.
-- Save annotations into the library PDF on the Mac. After Drive syncs, close the paper on Android and refresh over Wi-Fi, or tap **Download now** when an update is available. Annotations stored only inside another app are unavailable.
 - Change **Appearance** in the overflow menu to follow the system or select light or dark mode.
 - Select a paper and choose **Download and read**. Tap a matching page to jump directly to it. Pinch or double-tap to zoom and tap once to hide the reader controls.
 - Open **Notes** beside the PDF in wide windows. Narrow windows show notes on a separate screen. Notes are read-only and use local PNG attachments.
@@ -93,8 +113,8 @@ The [Google Drive change feed](https://developers.google.com/workspace/drive/api
 
 ## Verification
 
-Run the JVM tests against the [shared records](../docs/fixtures) and a synthetic seven-page PDF. They cover paginated GET requests, missing or conflicting records, highlight search, failed replacements, retained progress and offline search.
+Run the JVM tests against the [shared records](../docs/fixtures) and a synthetic seven-page PDF. They cover paginated GET requests, missing or conflicting records, favourite changes, upgrades, annotation alignment on cropped and rotated pages, highlight search, failed replacements, retained progress and offline search.
 
-For a device check, use a small test library with an embedded highlight on page 7. Verify the OPPO phone and Galaxy tablet can find that page, reopen offline and maintain separate positions. On the tablet toggle the notes panel and rotate. Edit the highlight on the Mac, interrupt a Wi-Fi refresh, then retry. Verify the old PDF remains readable until its replacement is indexed. Check that opening a document on Android leaves its Drive revisions unchanged.
+For a device check, use a small test library with an embedded highlight on page 7. Star the paper on the Mac. On a phone and tablet, check the Favourites count, find the highlight on the page, reopen offline and verify that each device remembers its own position. On the tablet toggle the notes panel and rotate. Edit the highlight on the Mac, interrupt a Wi-Fi refresh, then retry. Verify the old PDF remains readable until its replacement is indexed. Check that opening a document on Android leaves its Drive revisions unchanged.
 
 The reader uses Jetpack Compose, Room, Android PdfRenderer, PDFBox-Android, Markwon, OkHttp and Google Play services. See the [dependency declarations](app/build.gradle.kts) for versions.

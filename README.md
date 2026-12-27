@@ -3,16 +3,26 @@
 </p>
 <h1 align="center">PaperTree</h1>
 <p align="center">
-  Organize research papers on your Mac. Search inside PDFs. Write live Markdown notes.<br>
+  Organize papers and write Markdown notes on your Mac. Read offline on Android.<br>
   <a href="https://github.com/x7qiu/PaperTree/releases/latest"><strong>Download for Apple Silicon</strong></a> ·
   <a href="docs/Guide.md">User guide</a> ·
   <a href="#development">Build from source</a> ·
-  <a href="android/README.md">Android reader (personal build)</a>
+  <a href="#read-on-android">Android reader</a>
 </p>
 
 ![PaperTree library with nested tags, citation counts, notes, highlights and the selected paper’s abstract](docs/screenshots/library.png)
 
 Drop in PDFs or BibTeX. Drag papers onto [collections](docs/Guide.md#collections) in the sidebar. Each paper can belong to several collections. Double-click to read and highlight it in your PDF viewer.
+
+## Read on Android
+
+Open your Mac library from Google Drive. Browse **Favourites** and nested collections. Search notes and downloaded PDFs. Tap **Download All** before a trip.
+
+<img src="android/screenshots/library-light.png" alt="Phone showing paper tags, download status and Download All" width="24%"> <img src="android/screenshots/library-dark.png" alt="Tablet showing the paper list beside details in dark mode" width="73%">
+
+View PDF highlights and comments. Follow a citation back to the paragraph that mentions it. Android keeps your place on each device and leaves the shared library read-only.
+
+[Build the personal Android reader](android/README.md#build-and-sign) · [Connect Google Drive](android/README.md#connect-google-drive) · [Update an existing installation](android/README.md#check-for-updates-on-android)
 
 ## Browse by venue and year
 
@@ -120,7 +130,11 @@ Choose Light, Dark or System in **View → Appearance**. Open **PaperTree → Se
 
 ## Install
 
-Requires macOS 14+ on Apple Silicon. Unzip the [latest release](https://github.com/x7qiu/PaperTree/releases/latest). Move PaperTree to Applications.
+**Android** · [Build and sign your own APK](android/README.md). The reader uses Google Play services and your own Google OAuth client. GitHub Releases hosts the Mac app only.
+
+**Mac** · Requires macOS 14+ on Apple Silicon. Unzip the [latest release](https://github.com/x7qiu/PaperTree/releases/latest). Move PaperTree to Applications.
+
+The screenshots and guide describe the current source. [Build from source](#development) for note tabs, paragraph backlinks and collection drag-and-drop added since the Mac 1.4.0 release.
 
 The app is ad-hoc signed. Apple has not notarized it. [macOS may block it.](https://support.apple.com/en-us/102445)
 

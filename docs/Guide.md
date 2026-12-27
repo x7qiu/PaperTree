@@ -1,6 +1,6 @@
 # PaperTree guide
 
-[Back to PaperTree](../README.md)
+[Back to PaperTree](../README.md) · [Read on Android](#read-on-android)
 
 ## Start here
 
@@ -21,6 +21,8 @@ Open **PaperTree**. PaperTree creates a library in **Documents/PaperTree Library
 ## Organize your sidebar
 
 Click **Library**, **Collections**, **Smart Collections**, **Tags** or **Venues** to collapse or reopen a section. PaperTree remembers these choices on this Mac. The sidebar totals always cover the active library. The number above the paper list reflects the current search and filters.
+
+Click the star in a paper’s details to add it to **Favorites**. Click again to remove it. To star several papers, select them and choose **Add to Favorites** from the context menu.
 
 **Untagged** shows papers with no assigned tags. Add a tag by dragging, or select several papers and press ⌘T. They leave the list automatically. A parent tag counts a paper once even if it has several tags in that branch. Papers in Trash are excluded.
 
@@ -176,6 +178,15 @@ Before a move or backup, save and close PDFs, finish note edits and let any clou
 * **To restore or migrate**, unzip the backup on the destination Mac. Use **Choose Library…** to select the extracted folder containing `Papers`. Use the same or a newer PaperTree build. The search index rebuilds automatically. Use **Refresh Citations** to repopulate local citation counts.
 * **Move Library…** creates a folder with the current library’s name inside the destination you choose. PaperTree checks the files, opens the new library, then sends the original folder to the Mac’s Trash. Removing a synced original also affects other devices. Point those Macs at the new location after sync completes. If the original cannot be put in Trash, PaperTree keeps it and reports the active path.
 
+## Read on Android
+
+1. [Build the reader](../android/README.md#build-and-sign) and [connect Google Drive](../android/README.md#connect-google-drive). Select the library folder that contains `Papers`.
+2. Open **Collections & filters → Favourites** for the papers you starred on your Mac. Choose **Download and read** for one paper or **Download All** for the entire active library.
+3. Tap the page counter to browse highlights and comments. On a tablet, open **Notes** beside the PDF. Tap a citation to preview its paper.
+4. After editing on the Mac, let Drive finish syncing. Close the PDF on Android and pull down to refresh. Use **⋮ → Full Refresh** to reread the library metadata. Use **⋮ → Check for Updates** to update the app itself.
+
+The reader uses read-only Drive access. Downloads, the search index and reading positions stay on each device. [Offline reading and sync](../android/README.md#refresh-the-library)
+
 ## Data, privacy and Google Drive
 
 * Each paper has a stable directory under `Papers/<UUID>/` containing metadata.json, the optional PDF, notes.md when edited, and Images when needed. Library.json stores collections, tag relationships, venue names and library preferences after your first change. Preserve History directories. They contain previous JSON and Markdown revisions, including deleted text, and grow with editing.
@@ -183,7 +194,7 @@ Before a move or backup, save and close PDFs, finish note edits and let any clou
 * For Google Drive, **mirror** a dedicated folder and use Choose Library on both Macs. To relocate an existing library, back it up and use **Move Library…** to select a mirrored destination. Let Drive finish before choosing the new folder on another Mac. File transfers and sync status are managed by Drive. The app works offline with locally available files.
 * Let sync finish before switching Macs. Avoid editing the same files concurrently. PaperTree checks for intervening local changes before writing, preserves metadata and Markdown snapshots under History, and warns about detected conflicts. To recover JSON, quit on both Macs, back up the library, inspect the relevant History folder, copy the desired revision over its corresponding file, and sync before reopening. Cloud conflicts can arrive after either Mac saves. There is no automatic cross-device merge. PaperTree saves previous PDFs during import replacement. Recovering edits made directly in a PDF viewer depends on the viewer or storage provider. Keep independent backups.
 * Automatic online lookup sends detected identifiers to Crossref or arXiv. Turn it off in Library Settings to keep imports offline. Manual lookup is available from Edit. Verify extracted fields, especially when identifiers occur in references. PDFs and notes are never uploaded by the metadata lookup. Choosing a synced folder lets that service transfer your library.
-* The app is ad-hoc signed for local use. It has no backend or account requirement.
+* The Mac app is ad-hoc signed for local use and needs no account. The Android reader connects directly to Google Drive using your Google account.
 
 ## Development
 
@@ -208,5 +219,7 @@ npm run build
 
 
 ## Releases
+
+Android and macOS have separate versions. For Android, follow the [private signing and update instructions](../android/README.md#check-for-updates-on-android). The `vX.Y.Z` Git tags trigger the Mac release workflow.
 
 Run `Scripts/package.sh` on Apple Silicon to build and verify the ZIP and SHA-256 file in `dist/`. To publish a version, update the version and build number in `Resources/Info.plist`, update [the release notes](../RELEASE_NOTES.md), and push a matching `vX.Y.Z` tag after the checks on main pass. GitHub Actions tests the tagged source, verifies the packaged app, and publishes both files on GitHub Releases.
