@@ -6,6 +6,10 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.text.Spannable
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -26,6 +30,7 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.noties.markwon.*
 import io.noties.markwon.ext.tables.TablePlugin
 import io.noties.markwon.image.*
@@ -33,10 +38,17 @@ import io.noties.markwon.image.destination.ImageDestinationProcessor
 import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
+import org.commonmark.node.Heading
+import org.commonmark.node.Paragraph
 
 // Rewrite every image destination, including external URLs, to a strictly local scheme.
-private fun notePlugin() =
+internal fun notePlugin(preview: (String) -> Unit) =
     object : AbstractMarkwonPlugin() {
+        override fun configureSpansFactory(builder: MarkwonSpansFactory.Builder) {
+            builder.appendFactory(Paragraph::class.java) { _, _ -> NoteBlock() }
+            builder.appendFactory(Heading::class.java) { _, _ -> NoteBlock() }
+        }
+
         override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
             builder.imageDestinationProcessor(
                 object : ImageDestinationProcessor() {
@@ -48,7 +60,9 @@ private fun notePlugin() =
             )
             builder.linkResolver { view, link ->
                 val uri = Uri.parse(link)
-                if (uri.scheme == "https" || uri.scheme == "http")
+                val id = linkedID(link)
+                if (id != null) preview(id)
+                else if (uri.scheme == "https" || uri.scheme == "http")
                     runCatching {
                         view.context.startActivity(
                             android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
@@ -59,7 +73,10 @@ private fun notePlugin() =
     }
 
 @Composable
-fun Markdown(vm: ReaderModel, paper: Paper) {
+fun Markdown(vm: ReaderModel, paper: Paper, jump: Backlink? = null) {
+    val savedPosition = rememberSaveable(paper.key) { mutableIntStateOf(0) }
+    val background = MaterialTheme.colorScheme.primaryContainer.toArgb()
+    val flash = MaterialTheme.colorScheme.primary.copy(alpha = .23f).toArgb()
     val context = LocalContext.current
     val ink = MaterialTheme.colorScheme.onSurface.toArgb()
     val accent = MaterialTheme.colorScheme.primary.toArgb()
@@ -85,26 +102,81 @@ fun Markdown(vm: ReaderModel, paper: Paper) {
                         )
                     }
                 )
-                .usePlugin(notePlugin())
+                .usePlugin(notePlugin { id -> vm.previewKey = paper.root + ":" + id })
                 .build()
         }
     AndroidView(
         factory = {
-            TextView(it).apply {
-                textSize = 18f
-                setLineSpacing(0f, 1.2f)
+            NoteScroller(it).apply {
+                setOnScrollChangeListener { _, _, y, _, _ -> savedPosition.intValue = y }
             }
         },
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
-        update = { text ->
+        modifier = Modifier.fillMaxSize(),
+        update = { scroller ->
+            val text = scroller.note
             text.setTextColor(ink)
             text.setLinkTextColor(accent)
-            if (text.tag != paper.notes) {
+            val signature = Triple(paper.notes, background, jump)
+            if (text.tag != signature) {
                 renderer.setMarkdown(text, paper.notes)
-                text.tag = paper.notes
+                val body = text.text as? Spannable
+                body?.citations()?.forEach { link ->
+                    val start = body.getSpanStart(link)
+                    val end = body.getSpanEnd(link)
+                    // Very long custom labels must be able to wrap on phones.
+                    val style =
+                        if (end - start <= 24) CitationPill(background, accent)
+                        else BackgroundColorSpan(background)
+                    body.setSpan(style, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                text.tag = signature
+                scroller.positionAfterLayout(jump, flash, savedPosition.intValue)
             }
         },
     )
+}
+
+// Scroll only once the native text layout knows the real line heights. A
+// Compose frame can arrive before a new AndroidView has been measured.
+private class NoteScroller(context: android.content.Context) : ScrollView(context) {
+    val note =
+        TextView(context).apply {
+            textSize = 18f
+            setLineSpacing(0f, 1.2f)
+            val gap = (18 * resources.displayMetrics.density).roundToInt()
+            setPadding(gap, gap, gap, gap)
+        }
+    private var pending: (() -> Unit)? = null
+
+    init {
+        addView(note, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    fun positionAfterLayout(jump: Backlink?, flash: Int, saved: Int) {
+        pending = {
+            val body = note.text as? Spannable
+            val range = jump?.let { body?.paragraphFor(it) }
+            if (range == null || body == null) scrollTo(0, saved)
+            else {
+                val marker = BackgroundColorSpan(flash)
+                body.setSpan(marker, range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val y =
+                    note.paddingTop +
+                        note.layout.getLineTop(note.layout.getLineForOffset(range.first))
+                scrollTo(0, (y - height / 4).coerceAtLeast(0))
+                postDelayed({ body.removeSpan(marker) }, 2200)
+            }
+        }
+        requestLayout()
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        if (note.layout == null || height == 0) return
+        val action = pending
+        pending = null
+        action?.invoke()
+    }
 }
 
 private class Pages(file: File) : AutoCloseable {
@@ -144,6 +216,18 @@ fun PdfScreen(vm: ReaderModel, book: OpenPaper) {
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
     var chrome by rememberSaveable { mutableStateOf(true) }
     val state = rememberLazyListState(book.page - 1)
+    var navigate by rememberSaveable { mutableStateOf(false) }
+    val current by remember { derivedStateOf { state.firstVisibleItemIndex + 1 } }
+    val scope = rememberCoroutineScope()
+    if (navigate) {
+        val highlights by
+            remember(paper.key) { vm.highlights(paper.key) }
+                .collectAsStateWithLifecycle(emptyList())
+        PagePicker(current, book.download.count, highlights, { navigate = false }) { page ->
+            navigate = false
+            scope.launch { state.scrollToItem(page - 1) }
+        }
+    }
     val horizontal = rememberScrollState()
     var pages by remember { mutableStateOf<Pages?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -190,10 +274,7 @@ fun PdfScreen(vm: ReaderModel, book: OpenPaper) {
                     )
                 },
                 actions = {
-                    Text(
-                        "${state.firstVisibleItemIndex+1} / ${book.download.count}",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
+                    TextButton({ navigate = true }) { Text("$current / ${book.download.count}") }
                     if (paper.notes.isNotBlank())
                         IconButton(::toggleNotes) {
                             Icon(

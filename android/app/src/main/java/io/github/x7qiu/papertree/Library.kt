@@ -38,6 +38,9 @@ data class Catalog(
     val folders: Map<String, String>,
     val aliases: Map<String, String>,
     val parents: Map<String, String>,
+    val tree: List<CollectionNode>,
+    val tagNames: List<String>,
+    val colors: Map<String, Int>,
 ) {
     fun parse(
         folder: String,
@@ -59,7 +62,9 @@ data class Catalog(
             var parent = parents[tag.lowercase()]
             while (parent != null && ancestorTags.add(parent)) parent = parents[parent.lowercase()]
         }
+        val ids = m.optJSONArray("collections").strings().map { it.lowercase() }.distinct()
         return Paper(
+            collectionIds = ids.joinToString("\n"),
             key = "$root:${id.lowercase()}",
             root = root,
             title = m.optString("title").ifBlank { "Untitled" },
@@ -70,11 +75,7 @@ data class Catalog(
             summary = m.optString("abstract"),
             tags = tags.joinToString("\n"),
             ancestors = ancestorTags.joinToString("\n"),
-            collections =
-                m.optJSONArray("collections")
-                    .strings()
-                    .mapNotNull { folders[it.lowercase()] }
-                    .joinToString("\n"),
+            collections = ids.mapNotNull { folders[it] }.joinToString("\n"),
             notes = notes,
             hidden = m.optBoolean("trashed"),
             pdfId = pdf?.id.orEmpty(),
@@ -87,16 +88,24 @@ data class Catalog(
     companion object {
         fun from(raw: String): Catalog {
             val obj = JSONObject(raw.ifBlank { "{}" })
-            val folders = mutableMapOf<String, String>()
+            val tree = mutableListOf<CollectionNode>()
             val list = obj.optJSONArray("folders")
             for (i in 0 until (list?.length() ?: 0)) {
                 val f = list!!.getJSONObject(i)
-                folders[f.getString("id").lowercase()] = f.getString("name")
+                tree +=
+                    CollectionNode(
+                        f.getString("id").lowercase(),
+                        f.getString("name"),
+                        if (f.isNull("parent")) null else f.getString("parent").lowercase(),
+                        f.optJSONObject("rule")?.let { SmartRule.from(it) },
+                    )
             }
+            val tagNames = mutableListOf<String>()
             val parents = mutableMapOf<String, String>()
             val tags = obj.optJSONObject("tagNodes")
             tags?.keys()?.forEach { key ->
                 val node = tags.getJSONObject(key)
+                tagNames += node.getString("name")
                 node
                     .optString("parent")
                     .takeIf { !node.isNull("parent") && it.isNotBlank() }
@@ -106,13 +115,20 @@ data class Catalog(
                     }
             }
             return Catalog(
-                folders,
+                tree.filter { it.rule == null }.associate { it.id to it.name },
                 obj.optJSONObject("venueAliases").entries().mapKeys { it.key.lowercase() },
                 parents,
+                tree,
+                tagNames,
+                obj.optJSONObject("colors")
+                    ?.let { slots -> slots.keys().asSequence().associateWith { slots.optInt(it) } }
+                    .orEmpty(),
             )
         }
     }
 }
+
+@Entity data class SavedCatalog(@PrimaryKey val root: String, val json: String)
 
 @Entity
 data class Paper(
@@ -127,6 +143,7 @@ data class Paper(
     val tags: String = "",
     val ancestors: String = "",
     val collections: String = "",
+    @ColumnInfo(defaultValue = "''") val collectionIds: String = "",
     val notes: String = "",
     val hidden: Boolean = false,
     val pdfId: String = "",
@@ -165,6 +182,16 @@ fun searchExpression(input: String): String =
 
 @Dao
 interface LibraryDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun save(catalog: SavedCatalog)
+
+    @Query("SELECT * FROM SavedCatalog WHERE root=:root")
+    fun catalog(root: String): kotlinx.coroutines.flow.Flow<SavedCatalog?>
+
+    @Query(
+        "SELECT DISTINCT paperKey FROM Passage WHERE body MATCH :expression AND kind IN (:kinds) AND paperKey IN (SELECT `key` FROM Paper WHERE root=:root AND hidden=0)"
+    )
+    fun matchingKeys(root: String, expression: String, kinds: List<String>): List<String>
+
     @Query("SELECT * FROM Paper WHERE root=:root AND hidden=0 ORDER BY title COLLATE NOCASE")
     fun visible(root: String): kotlinx.coroutines.flow.Flow<List<Paper>>
 
@@ -185,6 +212,11 @@ interface LibraryDao {
         "SELECT paperKey,position,kind,substr(body,1,160) AS body FROM Passage WHERE body MATCH :expr AND (:scope='' OR kind=:scope) ORDER BY position"
     )
     fun matches(expr: String, scope: String): kotlinx.coroutines.flow.Flow<List<Hit>>
+
+    @Query(
+        "SELECT paperKey, position, kind, body FROM Passage WHERE paperKey=:key AND kind='Highlights' ORDER BY position"
+    )
+    fun highlights(key: String): kotlinx.coroutines.flow.Flow<List<Hit>>
 
     @Query("DELETE FROM Passage WHERE paperKey=:key AND position=0") fun clearDetails(key: String)
 
@@ -229,7 +261,12 @@ interface LibraryDao {
     }
 }
 
-@Database(entities = [Paper::class, Download::class, Progress::class, Passage::class], version = 1)
+@Database(
+    entities =
+        [Paper::class, Download::class, Progress::class, Passage::class, SavedCatalog::class],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
 }

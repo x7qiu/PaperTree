@@ -20,6 +20,16 @@ Review the SDK agreement when prompted. The debug build uses the debug certifica
 3. Run `./private-build.sh` to test, lint, build, sign, and verify the APK. Install `builds/PaperTree.apk` from the private directory on each device. For USB debugging, use `"$ANDROID_HOME/platform-tools/adb" install -r "$HOME/Library/Application Support/PaperTree Android/builds/PaperTree.apk"` with one authorized device connected.
 4. Keep the same signing identity for upgrades. Increase `versionCode` for each distributed build. The Android workflow builds a debug APK on the runner without publishing it. Mac releases remain separate.
 
+## Update a phone or tablet from the Mac
+
+After building, double-click [Update PaperTree.command](<Update PaperTree.command>) in Finder. The helper verifies the package and signing certificate before offering three options. Install over the existing app to keep downloads, reading positions, and library settings. After upgrading from 1.0, refresh once while online to get collection IDs and the folder tree.
+
+1. **USB or paired Wi-Fi.** Enable debugging on the device, authorize this Mac, and select the device number in the helper. It runs `adb install -r` on that device only.
+2. **First Wi-Fi pairing.** Put both devices on the same trusted network. On Android 11 or later, open **Developer options → Wireless debugging**. Choose **Pair device with QR code** and scan the helper's code. Older platform tools may prompt for a pairing address and code instead. On future runs, use option 1. If discovery fails, enter the address and port on the main Wireless debugging screen. Turn debugging off when finished. See [Android’s wireless debugging instructions](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi).
+3. **Drive for desktop.** To avoid enabling debugging, choose this option and confirm the copy. The helper places only the signed APK in **My Drive → PaperTree Updates**. Star that folder on the tablet for future updates. Open the new version there and confirm installation. This option requires one local Google Drive account.
+
+The helper runs on the Mac. The reader requests no new Android installation or Drive write permissions.
+
 ## Connect Google Drive
 
 Use a device with Google Play services and the Google account that can access your library. For [Google Personal mode](https://support.google.com/cloud/answer/15544987?hl=en), only the project's creator can authorize the app. This mode is permanent for a project.
@@ -33,7 +43,10 @@ If the account is managed by an organization, its administrator may restrict Dri
 
 ## Read offline
 
-- Search details and notes after the first sync. Use **Filter** to narrow by tag, collection, year or venue. Search matches word prefixes. PDF and highlight results cover indexed downloads. A scanned PDF needs a text layer for text search.
+- Open **Collections & filters** to browse collections, Smart Collections, tags, venues, and years. Expand or collapse branches with the chevrons. A parent counts each paper once, even if it belongs to several children. Counts ignore temporary searches and exclude Trash.
+- Search details and notes after the first sync. Search matches word prefixes. PDF and highlight results, including Smart Collection totals, cover indexed downloads. Android uses its own local search engine, so saved text searches can differ from the Mac.
+- Tap a citation in a note to preview the paper and open its PDF or notes. Use the tabs to switch between notes. In the cited paper’s details, **Referenced in Notes** groups mentions by source paper. Tap an excerpt to scroll to the highlighted paragraph. This section appears only when another active paper’s note links to it.
+- Tap the page counter to jump to a page or browse indexed highlights. Change **Appearance** in the overflow menu to follow the system or select light or dark mode.
 - Select a paper and choose **Download and read**. Tap a matching page to jump directly to it. Pinch or double-tap to zoom and tap once to hide the reader controls.
 - Open **Notes** beside the PDF in wide windows. Narrow windows show notes on a separate screen. Notes are read-only and use local PNG attachments.
 - Downloads remain until **Remove download**, app data removal or uninstall. Removing a download preserves the paper details, notes and last page. The Mac and other devices are unaffected.

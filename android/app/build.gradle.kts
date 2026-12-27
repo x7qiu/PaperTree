@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.x7qiu.papertree"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }
@@ -22,7 +22,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging.resources.excludes += setOf("META-INF/DEPENDENCIES", "META-INF/INDEX.LIST")
-    sourceSets["test"].resources.srcDir("../../docs/fixtures")
+    sourceSets["test"].resources.srcDirs("../../docs/fixtures", "schemas")
     testOptions.unitTests.isIncludeAndroidResources = true
 }
 

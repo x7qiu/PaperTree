@@ -129,7 +129,8 @@ class Synchronizer(private val dao: LibraryDao, private val storage: File) {
     // Read all pages before inferring a removal. Never infer deletion from a bad record.
     suspend fun sync(source: ReadSource, root: String, report: (String) -> Unit): Int {
         val (papers, settings) = validate(source, root)
-        val catalog = Catalog.from(source.text(settings))
+        val raw = source.text(settings)
+        val catalog = Catalog.from(raw)
         val folders =
             source.children(papers.id).filter {
                 it.folder &&
@@ -150,9 +151,11 @@ class Synchronizer(private val dao: LibraryDao, private val storage: File) {
                 val note = files.named("notes.md")
                 val images = files.named("Images")?.takeIf { it.folder }
                 val stamp =
-                    listOfNotNull(settings, metadata, note, images).joinToString("|") {
-                        it.id + ":" + it.revision
-                    }
+                    // v1 cached names only. Refresh each old record once to recover its IDs.
+                    "v2|" +
+                        listOfNotNull(settings, metadata, note, images).joinToString("|") {
+                            it.id + ":" + it.revision
+                        }
                 val old = previous[key]
                 val pdf = old?.pdfName?.takeIf { it.isNotBlank() }?.let { files.named(it) }
                 if (
@@ -190,6 +193,7 @@ class Synchronizer(private val dao: LibraryDao, private val storage: File) {
             skipped += results.count { !it }
         }
         previous.keys.filter { it.substringAfter(':') !in grouped }.forEach { dao.hide(it) }
+        dao.save(SavedCatalog(root, raw))
         return skipped
     }
 

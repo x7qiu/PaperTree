@@ -114,6 +114,7 @@ class OfflineTest {
         sync.download(source, dao.record(key)!!) { true }
         val old = dao.download(key)!!
         assertEquals(7, old.count)
+        assertEquals(7, dao.highlights(key).first().single().position)
         dao.save(Progress(key, 7, 123))
         assertEquals(
             7,
@@ -141,6 +142,7 @@ class OfflineTest {
         assertEquals(7, dao.matches(searchExpression("evergreen"), "PDF").first().single().position)
         sync.remove(key)
         assertNull(dao.download(key))
+        assertTrue(dao.highlights(key).first().isEmpty())
         assertEquals(7, dao.last(key)?.page)
         assertTrue(dao.matches(searchExpression("evergreen"), "").first().isEmpty())
         assertEquals(

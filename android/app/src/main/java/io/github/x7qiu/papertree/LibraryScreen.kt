@@ -58,53 +58,70 @@ private val dark =
 @Composable
 fun PaperTree(vm: ReaderModel, connect: (Boolean) -> Unit) {
     val root by vm.rootId.collectAsStateWithLifecycle()
-    val papers by vm.papers.collectAsStateWithLifecycle(emptyList())
+    val records by vm.papers.collectAsStateWithLifecycle(emptyList())
+    val papers = remember(records, root) { records.filter { it.root == root } }
     val saved by vm.downloads.collectAsStateWithLifecycle(emptyList())
     val recent by vm.recent.collectAsStateWithLifecycle(emptyList())
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().imePadding()) {
-                if (vm.busy.isNotEmpty()) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(
-                        vm.busy,
-                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        maxLines = 1,
-                        style = MaterialTheme.typography.labelMedium,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (vm.message.isNotBlank()) {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.secondaryContainer)
-                            .padding(start = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+    val index by vm.browse.collectAsStateWithLifecycle()
+    val useDark =
+        when (vm.appearance) {
+            Appearance.System -> isSystemInDarkTheme()
+            Appearance.Light -> false
+            Appearance.Dark -> true
+        }
+    val byKey = remember(papers) { papers.associateBy { it.key } }
+    val downloads = remember(saved) { saved.associateBy { it.paperKey } }
+    val progress = remember(recent) { recent.associateBy { it.paperKey } }
+    MaterialTheme(colorScheme = if (useDark) dark else light) {
+        key(root) {
+            Surface(Modifier.fillMaxSize()) {
+                Column(Modifier.safeDrawingPadding().imePadding()) {
+                    if (vm.busy.isNotEmpty()) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
                         Text(
-                            vm.message,
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodySmall,
+                            vm.busy,
+                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            maxLines = 1,
+                            style = MaterialTheme.typography.labelMedium,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        if (vm.needsLogin)
-                            TextButton({ connect(root.isEmpty()) }) { Text("Reconnect") }
-                        IconButton({ vm.message = "" }) { Icon(Icons.Outlined.Close, "Dismiss") }
                     }
-                }
-                val reader = vm.open
-                val folders = vm.folder
-                when {
-                    reader != null -> PdfScreen(vm, reader)
-                    folders != null -> ChooseFolder(vm, folders)
-                    root.isEmpty() -> Welcome { connect(true) }
-                    else ->
-                        LibraryScreen(
-                            vm,
-                            papers,
-                            saved.associateBy { it.paperKey },
-                            recent.associateBy { it.paperKey },
-                            connect,
-                        )
+                    if (vm.message.isNotBlank()) {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
+                                .padding(start = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                vm.message,
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            if (vm.needsLogin)
+                                TextButton({ connect(root.isEmpty()) }) { Text("Reconnect") }
+                            IconButton({ vm.message = "" }) {
+                                Icon(Icons.Outlined.Close, "Dismiss")
+                            }
+                        }
+                    }
+                    val reader = vm.open
+                    val folders = vm.folder
+                    Box(Modifier.fillMaxSize()) {
+                        when {
+                            reader != null ->
+                                key(reader.paper.key, reader.download.path) {
+                                    PdfScreen(vm, reader)
+                                }
+                            folders != null -> ChooseFolder(vm, folders)
+                            root.isEmpty() -> Welcome { connect(true) }
+                            else -> LibraryScreen(vm, papers, downloads, progress, index, connect)
+                        }
+                        if (vm.noteTabs.isNotEmpty()) NoteTabs(vm, byKey)
+                        val target = vm.previewKey
+                        if (target != null)
+                            CitationPreview(vm, byKey[target], downloads[target], progress[target])
+                    }
                 }
             }
         }
@@ -183,32 +200,30 @@ private fun ChooseFolder(vm: ReaderModel, screen: FolderScreen) {
     }
 }
 
-private fun Paper.facets() = buildList {
-    (tags + "\n" + ancestors).lines().filter(String::isNotBlank).forEach { add("Tag · $it") }
-    collections.lines().filter(String::isNotBlank).forEach { add("Collection · $it") }
-    if (year.isNotBlank()) add("Year · $year")
-    if (displayVenue.isNotBlank()) add("Venue · $displayVenue")
-}
-
 @Composable
 private fun LibraryScreen(
     vm: ReaderModel,
     papers: List<Paper>,
     saved: Map<String, Download>,
     recent: Map<String, Progress>,
+    index: BrowseIndex,
     connect: (Boolean) -> Unit,
 ) {
+    val facet = index.byId[vm.filter]
+    LaunchedEffect(index, vm.filter, vm.refreshing) {
+        if (index !== BrowseIndex.empty && !vm.refreshing && facet == null) vm.filter = ""
+    }
     val query = vm.query
     val scope = vm.scope
     val matches by
         remember(query, scope) { vm.search(query, scope) }.collectAsStateWithLifecycle(emptyList())
     val hits = remember(matches) { matches.groupBy { it.paperKey } }
     val filtered =
-        remember(papers, vm.tab, query, vm.filter, hits, saved, recent) {
+        remember(papers, vm.tab, query, facet, hits, saved, recent) {
             val rows =
                 papers.filter { p ->
                     (query.isBlank() || p.key in hits) &&
-                        (vm.filter.isEmpty() || vm.filter in p.facets()) &&
+                        (facet == null || facet.id.isEmpty() || p.key in facet.members) &&
                         when (vm.tab) {
                             1 -> p.key in recent
                             2 -> p.key in saved
@@ -219,43 +234,19 @@ private fun LibraryScreen(
         }
     var menu by remember { mutableStateOf(false) }
     var filters by rememberSaveable { mutableStateOf(false) }
-    var filterQuery by rememberSaveable { mutableStateOf("") }
+    var appearanceDialog by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     LaunchedEffect(query, vm.tab, vm.filter, scope) { listState.scrollToItem(0) }
     val selected = papers.find { it.key == vm.selected }
     BackHandler(selected != null) { vm.selected = null }
-    if (filters) {
-        ModalBottomSheet(onDismissRequest = { filters = false }) {
-            val all =
-                remember(papers) {
-                    papers.flatMap { it.facets() }.distinct().sortedBy { it.lowercase() }
-                }
-            OutlinedTextField(
-                filterQuery,
-                { filterQuery = it },
-                Modifier.fillMaxWidth().padding(16.dp),
-                singleLine = true,
-                placeholder = { Text("Find a tag, collection, year or venue") },
-            )
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
-                items(listOf("") + all.filter { it.contains(filterQuery, true) }) { label ->
-                    ListItem(
-                        headlineContent = { Text(label.ifBlank { "All papers" }) },
-                        modifier =
-                            Modifier.clickable {
-                                vm.filter = label
-                                vm.selected = null
-                                filters = false
-                                filterQuery = ""
-                            },
-                        trailingContent = {
-                            if (vm.filter == label) Icon(Icons.Outlined.Check, "Selected")
-                        },
-                    )
-                }
-            }
+    if (filters)
+        BrowseSheet(index, vm.filter, onClose = { filters = false }) { id ->
+            vm.filter = id
+            vm.selected = null
+            vm.tab = 0
+            filters = false
         }
-    }
+    if (appearanceDialog) AppearanceDialog(vm) { appearanceDialog = false }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 800.dp
         Row {
@@ -266,12 +257,13 @@ private fun LibraryScreen(
                     TopAppBar(
                         title = { Text("PaperTree", fontWeight = FontWeight.Bold) },
                         navigationIcon = {
-                            Icon(
-                                Icons.Outlined.Forest,
-                                null,
-                                Modifier.padding(start = 14.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
+                            IconButton({ filters = true }) {
+                                Icon(
+                                    Icons.Outlined.Menu,
+                                    "Browse collections and tags",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         },
                         actions = {
                             IconButton({ connect(false) }, enabled = vm.busy.isEmpty()) {
@@ -282,6 +274,12 @@ private fun LibraryScreen(
                                     Icon(Icons.Outlined.MoreVert, "Library settings")
                                 }
                                 DropdownMenu(menu, { menu = false }) {
+                                    Text(
+                                        "PaperTree · Read only",
+                                        Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
                                     if (vm.lastSync > 0)
                                         Text(
                                             "Synced " +
@@ -293,6 +291,13 @@ private fun LibraryScreen(
                                             Modifier.padding(16.dp),
                                             style = MaterialTheme.typography.bodySmall,
                                         )
+                                    DropdownMenuItem(
+                                        { Text("Appearance · ${vm.appearance.name}") },
+                                        {
+                                            menu = false
+                                            appearanceDialog = true
+                                        },
+                                    )
                                     DropdownMenuItem(
                                         { Text("Choose another library") },
                                         {
@@ -341,7 +346,15 @@ private fun LibraryScreen(
                         FilterChip(
                             vm.filter.isNotEmpty(),
                             { filters = true },
-                            { Text(vm.filter.ifEmpty { "Filter" }) },
+                            {
+                                Text(
+                                    if (vm.filter.isEmpty()) "Collections & filters"
+                                    else facet?.name ?: "Unavailable",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 195.dp),
+                                )
+                            },
                             trailingIcon = { Icon(Icons.Outlined.ExpandMore, null) },
                         )
                         if (vm.filter.isNotEmpty()) TextButton({ vm.filter = "" }) { Text("Clear") }
@@ -357,7 +370,7 @@ private fun LibraryScreen(
                     }
                     val count = papers.count { it.key in saved }
                     Text(
-                        "${filtered.size} papers   ·   $count of ${papers.count { it.pdfId.isNotBlank() || it.key in saved }} PDFs indexed",
+                        "${filtered.size} ${if (filtered.size==1) "paper" else "papers"}   ·   $count of ${papers.count { it.pdfId.isNotBlank() || it.key in saved }} PDFs indexed",
                         Modifier.padding(start = 18.dp, bottom = 8.dp),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -474,6 +487,8 @@ private fun LibraryScreen(
                         saved[selected.key],
                         recent[selected.key],
                         hits[selected.key].orEmpty(),
+                        index.backlinks[selected.key].orEmpty(),
+                        papers.associateBy { it.key },
                     )
                 }
             else if (wide)
@@ -488,10 +503,17 @@ private fun LibraryScreen(
 }
 
 @Composable
-private fun Details(vm: ReaderModel, p: Paper, d: Download?, progress: Progress?, hits: List<Hit>) {
-    var notes by rememberSaveable { mutableStateOf(false) }
+private fun Details(
+    vm: ReaderModel,
+    p: Paper,
+    d: Download?,
+    progress: Progress?,
+    hits: List<Hit>,
+    links: List<Backlink>,
+    papers: Map<String, Paper>,
+) {
     var remove by remember { mutableStateOf(false) }
-    BackHandler(notes) { notes = false }
+
     if (remove)
         AlertDialog(
             onDismissRequest = { remove = false },
@@ -511,17 +533,13 @@ private fun Details(vm: ReaderModel, p: Paper, d: Download?, progress: Progress?
         )
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text(if (notes) "Notes" else "Paper details") },
+            title = { Text("Paper details") },
             navigationIcon = {
-                IconButton({ if (notes) notes = false else vm.selected = null }) {
+                IconButton({ vm.selected = null }) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
                 }
             },
         )
-        if (notes) {
-            Markdown(vm, p)
-            return@Column
-        }
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -552,12 +570,15 @@ private fun Details(vm: ReaderModel, p: Paper, d: Download?, progress: Progress?
                 }
             } else Text(if (p.pdfName.isBlank()) "No PDF attached" else "PDF unavailable")
             if (p.notes.isNotBlank())
-                OutlinedButton({ notes = true }, Modifier.fillMaxWidth()) { Text("View notes") }
+                OutlinedButton({ vm.showNote(p.key) }, Modifier.fillMaxWidth()) {
+                    Text("View notes")
+                }
             if (d != null && p.pdfId.isNotEmpty() && d.version != p.version()) {
                 TextButton({ vm.read(p, update = true) }, enabled = vm.busy.isBlank()) {
                     Text("Update available · Download now")
                 }
             }
+            BacklinkCards(vm, links, papers)
             val pages = hits.filter { it.position > 0 }.distinctBy { it.position }
             if (pages.isNotEmpty()) {
                 Text("Matching pages", style = MaterialTheme.typography.titleMedium)

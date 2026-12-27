@@ -16,6 +16,14 @@ import kotlinx.coroutines.sync.withLock
 
 data class OpenPaper(val paper: Paper, val download: Download, val page: Int)
 
+data class NoteVisit(val key: String, val jump: Backlink? = null)
+
+enum class Appearance {
+    System,
+    Light,
+    Dark,
+}
+
 data class FolderScreen(val path: List<CloudFile>, val folders: List<CloudFile>)
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -32,6 +40,57 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
     val papers = root.flatMapLatest { dao.visible(it) }
     val downloads = dao.downloads()
     val recent = dao.progress()
+    val browse =
+        root
+            .flatMapLatest { id ->
+                combine(dao.visible(id), dao.catalog(id), dao.downloads()) { records, catalog, _ ->
+                        records to catalog
+                    }
+                    .mapLatest { (records, catalog) ->
+                        delay(90) // Group the many individual record changes from a refresh.
+                        val model = Catalog.from(catalog?.json.orEmpty())
+                        BrowseIndex.build(model, records) { expression, kinds ->
+                            dao.matchingKeys(id, expression, kinds).toSet()
+                        }
+                    }
+                    .onStart { emit(BrowseIndex.empty) }
+                    .flowOn(Dispatchers.IO)
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BrowseIndex.empty)
+
+    var appearance by
+        mutableStateOf(
+            Appearance.entries.firstOrNull { it.name == prefs.getString("appearance", null) }
+                ?: Appearance.System
+        )
+        private set
+
+    fun chooseAppearance(value: Appearance) {
+        appearance = value
+        prefs.edit().putString("appearance", value.name).apply()
+    }
+
+    val noteTabs = mutableStateListOf<NoteVisit>()
+    var previewKey by mutableStateOf<String?>(null)
+
+    fun showNote(key: String, jump: Backlink? = null) {
+        previewKey = null
+        noteTabs.removeAll { it.key == key }
+        noteTabs.add(NoteVisit(key, jump))
+    }
+
+    fun closeNote() {
+        if (noteTabs.isNotEmpty()) noteTabs.removeAt(noteTabs.lastIndex)
+    }
+
+    fun showPDF(paper: Paper, download: Download?, progress: Progress?) {
+        previewKey = null
+        if (open?.paper?.key == paper.key) {
+            noteTabs.clear()
+        } else if (download != null) readSaved(paper, download, progress?.page ?: 1)
+        else read(paper)
+    }
+
     val googleRoot = CloudFile("root", "My Drive", true)
     var folder by mutableStateOf<FolderScreen?>(null)
     var open by mutableStateOf<OpenPaper?>(null)
@@ -62,6 +121,8 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
         val expression = searchExpression(q)
         return if (expression.isBlank()) flowOf(emptyList()) else dao.matches(expression, scope)
     }
+
+    fun highlights(key: String) = dao.highlights(key)
 
     fun wifi(): Boolean {
         val caps = network.getNetworkCapabilities(network.activeNetwork) ?: return false
@@ -129,6 +190,8 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) { sync.validate(drive, id) }
             if (root.value != id) {
                 root.value = id
+                noteTabs.clear()
+                previewKey = null
                 lastSync = 0
                 prefs.edit().putString("root", id).remove("synced").apply()
                 query = ""
@@ -207,6 +270,7 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
     // skips any open paper and won't swap out the file being displayed.
     fun readSaved(paper: Paper, download: Download, page: Int) {
         if (updatingKey != paper.key && File(files, download.path).isFile) {
+            noteTabs.clear()
             open = OpenPaper(paper, download, page.coerceIn(1, download.count))
         } else if (busy.isEmpty()) read(paper, page)
     }
@@ -229,6 +293,7 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
                         )
                     OpenPaper(paper, d, page)
                 }
+            noteTabs.clear()
             open = next
         }
 
